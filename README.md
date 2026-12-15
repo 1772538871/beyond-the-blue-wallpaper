@@ -97,3 +97,7 @@ python -m http.server 8000 --bind 127.0.0.1
 1. 安装 Lively Wallpaper（免费，Microsoft Store / GitHub）。
 2. 把本仓库（或发布版本）放到本地一个文件夹，用任意静态服务器打开，或直接选「添加壁纸 → 浏览本地文件夹」指向 `index.html`；地址加 `?wallpaper=1`。
 3. 在 Lively 设置里开启「其他应用全屏时暂停」。
+
+## 本地预览
+
+Windows 下双击 `本地打开.cmd`（需要已安装 Node.js），会启动本地服务器并自动打开浏览器；也可以在本目录执行 `node serve.cjs`，然后打开 http://127.0.0.1:8000/ 。关掉黑色窗口即停止。
