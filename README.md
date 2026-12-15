@@ -5,7 +5,6 @@
 **向着更远的地方**
 
 [**在线乘车**](https://1772538871.github.io/beyond-the-blue-wallpaper/)　·　[**壁纸模式**](https://1772538871.github.io/beyond-the-blue-wallpaper/?wallpaper=1)　·　[**观看宣传片**](https://1772538871.github.io/beyond-the-blue-wallpaper/film.html)　·　[**直达花田**](https://1772538871.github.io/beyond-the-blue-wallpaper/?shot=field&s=716&t=9)
-| **海盗船与宝藏（新）** | 灯塔岛西侧海湾停泊一艘程序化海盗帆船（木纹船体、饰带、5 门炮、锚、缆绳、帆布纹理、骷髅旗、船灯、艉窗）；栈桥上有宝箱与金币堆；自由飞行按 **Y** 或 `?shot=flight&warp=pirate` 直达 |
 
 <sub>本仓库是 [tofeeqaroos76-coder/beyond-the-blue](https://github.com/tofeeqaroos76-coder/beyond-the-blue) 的「桌面壁纸时钟版」：在原版画面上加入时钟、四时段天色、真实太阳月亮、云层漂移与壁纸模式。</sub>
 
@@ -27,6 +26,7 @@
 | **夜间海面** | 深海军蓝 + 窄条碎银月光路；桥墩 / 车体去掉白天的青色反光；车窗、车灯、灯塔为暖色 |
 | **过渡** | 日→昏、昏→夜按太阳高度逐像素「空间揭示」，不再两张天空图叠在一起出双影 |
 | **壁纸模式** | `?wallpaper=1`：隐藏全部界面、帧率封顶 30fps |
+| **海盗船与宝藏（新）** | 灯塔岛西侧海湾停泊一艘程序化海盗帆船（木纹船体、饰带、5 门炮、锚、缆绳、帆布纹理、骷髅旗、船灯、艉窗）；栈桥上有宝箱与金币堆；自由飞行按 **Y** 或 `?shot=flight&warp=pirate` 直达 |
 | **设置记忆** | 画质、风力、天空、时间、时钟开关等保存在浏览器本地 |
 
 > 画质仍是原版的 **medium** 档（1.35× 超采样、2× MSAA、1024 阴影），渲染管线与后期未变；新增的只是若干 uniform 和两次纹理采样。
