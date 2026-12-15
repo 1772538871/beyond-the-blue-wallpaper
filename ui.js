@@ -217,9 +217,10 @@ function clearMusic() {
 }
 
 window.addEventListener("journeychange", event => { update(event.detail); saveSettings(); });
-timeMode?.addEventListener("change", () => window.journey?.setTimePreset(timeMode.value));
+timeMode?.addEventListener("change", () => { window.journey?.setTimePreset(timeMode.value); timeMode.blur(); });
 timeHour?.addEventListener("input", () => window.journey?.setManualHour(Number(timeHour.value) / 60));
-clockToggle?.addEventListener("change", () => { clockVisible = clockToggle.checked; applyClockVisible(); try { localStorage.setItem(CLOCK_KEY, clockVisible ? "1" : "0"); } catch {} });
+timeHour?.addEventListener("change", () => timeHour.blur());
+clockToggle?.addEventListener("change", () => { clockVisible = clockToggle.checked; applyClockVisible(); clockToggle.blur(); try { localStorage.setItem(CLOCK_KEY, clockVisible ? "1" : "0"); } catch {} });
 function clearBoarding(){get("boarding")?.remove()}
 window.addEventListener("journeyready",clearBoarding)
 window.addEventListener("journeyerror", event => {
