@@ -18,6 +18,7 @@ import { skyState, periodHour, DEFAULT_LATITUDE, DEFAULT_LONGITUDE } from './sky
 import { createGulls } from './gulls.js'
 import { createShoal } from './shoal.js'
 import { createFlight } from './flight.js'
+import { createPirate } from './pirate.js'
 
 const canvas = document.querySelector('#world')
 const query = new URLSearchParams(location.search)
@@ -184,6 +185,7 @@ const marina=createMarina(scene,breeze,atmosphere.tide), beacon=createBeacon(sce
 const localSun=new THREE.Vector3()
 const gulls=createGulls(scene)
 const shoal=createShoal(scene,atmosphere.tide)
+const pirate=createPirate(scene)
 await stage('train',.82)
 const train = createTrain(atmosphere.skyLight)
 scene.add(train.group)
@@ -617,7 +619,7 @@ function draw(dt) {
   setTrainWake(s + (trainOffsets?.[0] ?? 0) + 9.6, state.speed * 4.95)
   landscape.update(age,camera,nightMix)
   scenery.update?.(age,camera,Math.max(paletteDusk,nightMix),state.quality,state.wind)
-  for(const place of [marina,beacon,villages,pathWalk,uplands,shoal]) {
+  for(const place of [marina,beacon,villages,pathWalk,uplands,shoal,pirate]) {
     place.update?.(age,camera,place===shoal ? paletteDusk : practicalMix,state.quality,state.wind,s)
   }
   const glass = Math.min(.92, .20*Math.max(duskMix,nightMix) + (state.view==='aerial' ? .61 : state.view==='coast' ? .15 : .025))
@@ -816,7 +818,7 @@ window.journey = {
 
 if(state.view==='flight'){
   flight.enter()
-  flight.warp('sea')
+  flight.warp(query.get('warp') || 'sea')
 }
 setQuality(state.quality)
 window.journey.ready = atmosphere.ready.then(() => {
