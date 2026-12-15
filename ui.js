@@ -8,6 +8,7 @@ const auto = get("auto");
 const sound = get("sound");
 const settings = get("settings-panel");
 const settingsButton = get("settings-button");
+if (settings) settings.tabIndex = -1;
 const view = get("view");
 const speed = get("speed");
 const quality = get("quality");
@@ -151,10 +152,15 @@ function update(state) {
 }
 
 function showSettings(open, returnFocus = true) {
-  if (open) settingsReturnFocus = document.activeElement;
+  if (open) {
+    settingsReturnFocus = document.activeElement;
+    settings.tabIndex = -1;
+  }
   settings.hidden = !open;
   settingsButton.setAttribute("aria-expanded", String(open));
-  if (open) quality.focus();
+  // Focus the dialog itself (tabindex=-1) rather than a control inside it, so
+  // opening the panel never swallows F/T/C/digit shortcuts.
+  if (open) settings.focus({ preventScroll: true });
   else if (returnFocus && settingsReturnFocus) settingsReturnFocus.focus();
 }
 
@@ -309,7 +315,18 @@ window.addEventListener("keydown", event => {
     showSettings(false);
     return;
   }
-  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
+  // Text fields and selects keep their native keys entirely. Checkboxes,
+  // ranges and file inputs only keep their own native keys (Space/Enter,
+  // arrows/Home/End); global shortcuts like F/T/C/digits still pass through.
+  const target = event.target instanceof Element ? event.target : null;
+  const textual = target && (target.closest("textarea, [contenteditable]") ||
+    (target.matches("input") && !["checkbox", "radio", "range", "button", "file", "submit", "reset"].includes(target.type)));
+  if (textual || (target && target.closest("select"))) return;
+  const nativeKey = target && target.matches("input") && (
+    (target.type === "checkbox" && (event.code === "Space" || event.key === "Enter")) ||
+    (target.type === "range" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.code))
+  );
+  if (nativeKey) return;
   const key = event.key.toLowerCase();
   if (key === 'g'&&window.journey){
     const next=(window.journey.getGrass()+1)%4

@@ -135,8 +135,8 @@ export function createFlight(canvas, camera, terrainHeight, getTrainS = () => In
       p.set(160,14,103)
       camera.lookAt(195,11,92)
     } else if(place==='pirate'){
-      p.set(167,12,130)
-      camera.lookAt(174,5.5,107)
+      p.set(162,5.2,133.5)
+      camera.lookAt(175.5,9.4,102.5)
     } else if(place==='port'){
       p.set(-958,13,-43)
       camera.lookAt(-911,6,14)
@@ -210,9 +210,10 @@ export function createFlight(canvas, camera, terrainHeight, getTrainS = () => In
   }
   window.addEventListener('keydown', event => {
     if (!active || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || !keys.has(event.code)) return
-    // Sliders/checkboxes/selects keep their native keys (arrows, Space) but do
-    // not swallow WASD/QE once focus lands on them mid-flight.
+    // Sliders/selects keep their native arrow keys; WASD/QE/Shift still fly.
     if (textualField(event.target)) return
+    const t = event.target
+    if (t instanceof Element && t.closest('select, input[type="range"]') && /^Arrow/.test(event.code)) return
     if (!event.code.startsWith('Shift')) event.preventDefault()
     held.add(event.code)
   })

@@ -22,7 +22,7 @@ const c0 = new THREE.Color(), vA = new THREE.Vector3(), vB = new THREE.Vector3()
 const m4 = new THREE.Matrix4(), nm3 = new THREE.Matrix3(), eul = new THREE.Euler(), q4 = new THREE.Quaternion()
 
 class Batch {
-  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; this.uv = [] }
+  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; this.uv = []; this.s = [] }
   add(geo, color, x, y, z, sx = 1, sy = 1, sz = 1, q = identity) {
     const pos = geo.attributes.position, nor = geo.attributes.normal, uvs = geo.attributes.uv
     const off = this.p.length / 3
@@ -33,7 +33,7 @@ class Batch {
       vA.fromBufferAttribute(pos, j).applyMatrix4(m4)
       vB.fromBufferAttribute(nor, j).applyMatrix3(nm3).normalize()
       this.p.push(vA.x, vA.y, vA.z); this.n.push(vB.x, vB.y, vB.z); this.c.push(c0.r, c0.g, c0.b)
-      if (uvs) this.uv.push(uvs.getX(j), uvs.getY(j)); else this.uv.push(0, 0)
+      if (uvs) { this.uv.push(uvs.getX(j), uvs.getY(j)); this.s.push(uvs.getX(j), uvs.getY(j)) } else { this.uv.push(0, 0); this.s.push(0, 0) }
     }
     const ids = geo.index ? geo.index.array : null
     const n = ids ? ids.length : pos.count
@@ -72,10 +72,11 @@ class Batch {
     c0.set(color)
     for (const p of [a, b, c, d]) { this.p.push(p.x, p.y, p.z); this.n.push(vA.x, vA.y, vA.z); this.c.push(c0.r, c0.g, c0.b) }
     if (uvs) for (const t of uvs) this.uv.push(t); else for (let k = 0; k < 4; k++) this.uv.push(0, 0)
+    for (let k = 0; k < 4; k++) this.s.push(0, 0)
     this.i.push(off, off + 1, off + 2, off, off + 2, off + 3)
   }
   // Smooth surface from a parametric grid; normals come from finite differences.
-  grid(rows, cols, pos, col, uv) {
+  grid(rows, cols, pos, col, uv, sail) {
     const off = this.p.length / 3
     const P = new Array(rows * cols)
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) P[r * cols + c] = pos(r, c)
@@ -89,6 +90,8 @@ class Batch {
       c0.set(col(r, c)); this.c.push(c0.r, c0.g, c0.b)
       const t = uv ? uv(r, c) : null
       if (t) this.uv.push(t[0], t[1]); else this.uv.push(0, 0)
+      const q = sail ? sail(r, c) : t
+      if (q) this.s.push(q[0], q[1]); else this.s.push(0, 0)
     }
     for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
       const i = off + r * cols + c
@@ -101,6 +104,8 @@ class Batch {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3))
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3))
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2))
+    const sailArr = this.s.length * 3 === this.p.length * 2 ? this.s : new Array(this.p.length / 3 * 2).fill(0)
+    g.setAttribute('sail', new THREE.Float32BufferAttribute(sailArr, 2))
     g.setIndex(this.i)
     g.computeBoundingSphere()
     const m = new THREE.Mesh(g, material)
@@ -185,20 +190,28 @@ function sailTexture() {
     g.strokeStyle = 'rgba(80,64,44,.34)'; g.lineWidth = 1.6; g.beginPath();
     g.moveTo(x, 160); g.lineTo(x - 3, 178); g.moveTo(x, 160); g.lineTo(x + 3, 178); g.stroke();
   }
-  // irregular rotated patches with coarse stitches (no window-like square)
-  const patch = (cx, cy, w, h, rot, fill) => {
+  // torn, solid-tinted patches with coarse stitches (readable at distance)
+  const patch = (cx, cy, w, h, rot, fill, light) => {
     g.save(); g.translate(cx, cy); g.rotate(rot);
-    g.fillStyle = fill; g.beginPath();
-    g.moveTo(-w/2, -h/2 + 4); g.lineTo(-w/2 + 5, -h/2); g.lineTo(w/2 - 3, -h/2 + 2); g.lineTo(w/2, -h/2 + 7);
-    g.lineTo(w/2 - 2, h/2 - 3); g.lineTo(w/2 - 8, h/2); g.lineTo(-w/2 + 6, h/2 - 2); g.lineTo(-w/2, h/2 - 8); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(72,58,40,.55)'; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
     g.beginPath();
-    for (let k = -w/2 + 5; k < w/2 - 2; k += 6) { g.moveTo(k, -h/2 + 2); g.lineTo(k + 2, -h/2 - 3); g.moveTo(k, h/2 - 2); g.lineTo(k - 2, h/2 + 3); }
+    g.moveTo(-w/2 + 6, -h/2); g.lineTo(w/2 - 10, -h/2 + 2); g.lineTo(w/2, -h/2 + 9); g.lineTo(w/2 - 2, -h/2 + h*.35);
+    g.lineTo(w/2 - 7, -h/2 + h*.42); g.lineTo(w/2 + 1, -h/2 + h*.58); g.lineTo(w/2 - 4, h/2 - 4); g.lineTo(w/2 - 14, h/2);
+    g.lineTo(-w/2 + 8, h/2 - 1); g.lineTo(-w/2, h/2 - 10); g.lineTo(-w/2 + 3, h/2 - h*.45); g.lineTo(-w/2 - 1, h/2 - h*.7); g.closePath();
+    g.fillStyle = fill; g.fill();
+    const pg = g.createLinearGradient(-w/2, 0, w/2, 0);
+    if (light) { pg.addColorStop(0, 'rgba(255,252,240,.5)'); pg.addColorStop(1, 'rgba(60,48,30,.08)'); }
+    else { pg.addColorStop(0, 'rgba(255,240,210,.14)'); pg.addColorStop(1, 'rgba(40,30,18,.22)'); }
+    g.fillStyle = pg; g.fill();
+    g.strokeStyle = 'rgba(62,46,28,.85)'; g.lineWidth = 2.6; g.setLineDash([5, 4]);
+    g.beginPath(); g.moveTo(-w/2 + 8, -h/2 + 4); g.lineTo(w/2 - 11, -h/2 + 6); g.lineTo(w/2 - 5, h/2 - 6); g.lineTo(-w/2 + 9, h/2 - 5); g.closePath(); g.stroke(); g.setLineDash([]);
+    g.lineWidth = 1.9; g.beginPath();
+    for (let k = -w/2 + 10; k < w/2 - 14; k += 8) { g.moveTo(k, -h/2 + 4); g.lineTo(k + 2.5, -h/2 - 3); g.moveTo(k, h/2 - 5); g.lineTo(k - 2.5, h/2 + 2); }
+    for (let k = -h/2 + 8; k < h/2 - 8; k += 8) { g.moveTo(-w/2 + 7, k); g.lineTo(-w/2 + 1, k + 2); g.moveTo(w/2 - 6, k); g.lineTo(w/2 + 1, k - 2); }
     g.stroke(); g.restore();
   };
-  patch(118, 328, 64, 44, -.22, 'rgba(196,178,146,.72)');
-  patch(392, 404, 48, 40, .34, 'rgba(205,190,160,.68)');
-  patch(302, 82, 54, 30, .12, 'rgba(188,170,138,.62)');
+  patch(112, 330, 86, 56, -.22, 'rgba(170,144,106,.92)', false);
+  patch(394, 402, 70, 52, .34, 'rgba(249,244,229,.94)', true);
+  patch(300, 86, 66, 40, .12, 'rgba(178,154,116,.9)', false);
   const stain = g.createRadialGradient(430, 470, 10, 430, 470, 180);
   stain.addColorStop(0, 'rgba(82,70,50,.24)'); stain.addColorStop(1, 'rgba(82,70,50,0)');
   g.fillStyle = stain; g.fillRect(0, 0, 512, 512);
@@ -214,17 +227,28 @@ function sailTexture() {
 
 const clothUniforms = { uTime: { value: 0 }, uWind: { value: .82 }, uDusk: { value: 0 } }
 const CLOTH_COLOR = [
-  'float foldA = sin(vClothUV.x*18. + sin(vClothUV.y*7.)*1.2);',
-  'float foldB = sin(vClothUV.x*31. - vClothUV.y*9. + 1.3);',
+  'float foldA = sin(vSail.x*18. + sin(vSail.y*7.)*1.2);',
+  'float foldB = sin(vSail.x*31. - vSail.y*9. + 1.3);',
   'float fold = .5 + .5*(foldA*.6 + foldB*.4);',
-  'diffuseColor.rgb *= .84 + .25*fold + .09*sin(vClothUV.y*3.14159);',
-  'diffuseColor.rgb *= 1. - .16*smoothstep(.55,1.,vClothUV.y) + .04*smoothstep(.25,0.,vClothUV.y);'
+  'diffuseColor.rgb *= .83 + .24*fold;',
+  // vertical volume: lit head -> shadowed, slightly cool foot (vSail.y=1 at the head)
+  'float vgrad = smoothstep(0.05, 1.0, vSail.y);',
+  'diffuseColor.rgb *= mix(.70, 1.09, vgrad);',
+  'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.86,.92,1.06) + vec3(.006,.009,.016), diffuseColor.rgb, vgrad);',
+  'diffuseColor.rgb *= 1. - .15*smoothstep(.22, 0., vSail.y);',
+  'diffuseColor.rgb *= .97 + .06*fold*smoothstep(.3,.9,vSail.y);'
 ].join('\n')
 const CLOTH_OUT = [
-  'float thin = .5 + .5*sin(vClothUV.x*12.57 + vClothUV.y*4.0);',
-  'vec3 trans = diffuseColor.rgb * vec3(1.0,.80,.58) * (0.10 + 0.12*thin) * (0.55 + .45*uWind);',
-  'float lampDist = distance(vClothP, vec3(-5.2, 5.2, .6));',
-  'vec3 lamp = vec3(1.0,.56,.22) * uDusk * 0.26 * smoothstep(13.0, 1.5, lampDist) * (.55+.45*thin);',
+  'float thin = .5 + .5*sin(vSail.x*12.57 + vSail.y*4.0);',
+  'float nightF = smoothstep(.35, .85, uDusk);',
+  // fake translucency: warm by day; weak and cool at dusk/night so cloth is not uniformly warm',
+  'vec3 transTint = mix(vec3(1.0,.80,.58), vec3(.50,.63,.92), nightF);',
+  'float transAmp = mix(0.13, 0.024, nightF);',
+  'vec3 trans = diffuseColor.rgb * transTint * transAmp * (0.55 + .75*thin) * (0.55 + .45*uWind);',
+  // warm lantern spill stays local to the stern lanterns',
+  'float lampDist = distance(vClothP, vec3(-5.6, 5.0, .5));',
+  'float lampFall = smoothstep(8.0, 1.0, lampDist);',
+  'vec3 lamp = vec3(1.0,.55,.20) * nightF * lampFall * lampFall * 0.55 * (.55 + .45*thin);',
   'outgoingLight += trans + lamp;',
   '#include <opaque_fragment>'
 ].join('\n')
@@ -235,10 +259,10 @@ function makeClothMaterial() {
     shader.uniforms.uTime = clothUniforms.uTime;
     shader.uniforms.uWind = clothUniforms.uWind;
     shader.uniforms.uDusk = clothUniforms.uDusk;
-    shader.vertexShader = 'uniform float uTime, uWind;\nvarying vec3 vClothP;\nvarying vec2 vClothUV;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvClothP = position;\nvClothUV = uv;\nfloat sway = sin(uTime*1.5 + position.y*1.15 + position.z*.75) + .45*sin(uTime*2.7 - position.y*2.1 + position.x*1.9);\ntransformed.x += sway * .07 * (1.-uv.y) * (.5 + .65*uWind);')
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal.x += cos(uTime*1.5 + position.y*1.15 + position.z*.75) * .05 * (1.-uv.y) * (.45 + .6*uWind);');
-    shader.fragmentShader = 'uniform float uTime, uWind, uDusk;\nvarying vec3 vClothP;\nvarying vec2 vClothUV;\n' + NOISE_GLSL + '\n' + shader.fragmentShader
+    shader.vertexShader = 'uniform float uTime, uWind;\nattribute vec2 sail;\nvarying vec3 vClothP;\nvarying vec2 vClothUV;\nvarying vec2 vSail;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvClothP = position;\nvClothUV = uv;\nvSail = sail;\nfloat sway = sin(uTime*1.5 + position.y*1.15 + position.z*.75) + .45*sin(uTime*2.7 - position.y*2.1 + position.x*1.9);\ntransformed.x += sway * .07 * (1.-vSail.y) * (.5 + .65*uWind);')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal.x += cos(uTime*1.5 + position.y*1.15 + position.z*.75) * .05 * (1.-vSail.y) * (.45 + .6*uWind);');
+    shader.fragmentShader = 'uniform float uTime, uWind, uDusk;\nvarying vec3 vClothP;\nvarying vec2 vClothUV;\nvarying vec2 vSail;\n' + NOISE_GLSL + '\n' + shader.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + CLOTH_COLOR)
       .replace('#include <opaque_fragment>', CLOTH_OUT);
   };
@@ -335,11 +359,11 @@ function makeFlag(w, h, segW, segH, mat, x, y, z) {
 }
 
 function buildShip(scene, materials) {
-  const SX = 174, SZ = 107;
+  const SX = 170.46, SZ = 109.26;
   const ship = new THREE.Group();
   ship.position.set(SX, 0, SZ);
-  const toIsland = V(199 - SX, 0, 91 - SZ).normalize();
-  ship.rotation.y = Math.atan2(-toIsland.z, toIsland.x);
+  const toIsland = V(25, 0, -16).normalize();
+  ship.rotation.y = Math.atan2(-toIsland.z, toIsland.x) + 0.14;
   scene.add(ship);
 
   const wood = new Batch(), gold = new Batch(), cloth = new Batch(), glow = new Batch();
@@ -608,35 +632,35 @@ function buildShip(scene, materials) {
   glow.ball(0xffb347, 6.55, fcY(6.75) + .99, 1.56, .11);
   gold.cone(0xd7ac5c, 6.55, fcY(6.75) + 1.11, 1.56, .09, .09, .09);
   // bowsprit, jib boom, spritsail yard, dolphin striker
-  wood.chain(0x4a2d1a, [V(9.2, 3.22, 0), V(12.6, 4.82, 0), V(16.5, 6.5, 0), V(19.8, 8.1, 0)], .24, .13);
-  wood.chain(0x4a2d1a, [V(16.0, 6.32, 0), V(19.5, 7.66, 0), V(23.2, 9.32, 0)], .11, .06);
-  wood.chain(0x4a2d1a, [V(16.9, 6.66, -2.35), V(16.9, 6.66, 0), V(16.9, 6.66, 2.35)], .055, .085);
-  for (const s of [-1, 1]) gold.ball(0xd7ac5c, 16.9, 6.66, s * 2.38, .07);
-  wood.bar(0x3a2416, V(18.05, 7.15, 0), V(18.4, 5.5, 0), .045);
+  wood.chain(0x4a2d1a, [V(9.2, 3.25, 0), V(12.6, 4.98, 0), V(16.5, 6.85, 0), V(19.8, 8.75, 0)], .24, .13);
+  wood.chain(0x4a2d1a, [V(16.0, 6.68, 0), V(19.5, 8.3, 0), V(23.2, 10.25, 0)], .11, .06);
+  wood.chain(0x4a2d1a, [V(16.9, 7.05, -2.35), V(16.9, 7.05, 0), V(16.9, 7.05, 2.35)], .055, .085);
+  for (const s of [-1, 1]) gold.ball(0xd7ac5c, 16.9, 7.05, s * 2.38, .07);
+  wood.bar(0x3a2416, V(18.05, 7.72, 0), V(18.4, 5.5, 0), .045);
   wood.bar(0x3a2416, V(18.4, 5.5, 0), V(10.4, .95, 0), .032);
   for (const side of [-1, 1]) {
-    wood.bar(0x3a2416, V(12.7, 4.92, 0), V(8.6, sheer(8.6), side * wAt(8.6, sheer(8.6)) * .95), .03);
+    wood.bar(0x3a2416, V(12.7, 5.08, 0), V(8.6, sheer(8.6), side * wAt(8.6, sheer(8.6)) * .95), .03);
     wood.bar(0x3a2416, V(18.2, 5.6, 0), V(10.3, 1.1, side * .55), .026);
-    wood.bar(0x3a2416, V(16.9, 6.6, side * 2.3), V(9.6, 3.2, 0), .024);
+    wood.bar(0x3a2416, V(16.9, 7.0, side * 2.3), V(9.6, 3.2, 0), .024);
   }
-  gold.ball(0xc89a4a, 23.24, 9.34, 0, .09);
-  gold.ball(0xc89a4a, 19.84, 8.14, 0, .15);
-  // figurehead: gilded sea serpent (roughly twice the old size)
+  gold.ball(0xc89a4a, 23.24, 10.27, 0, .09);
+  gold.ball(0xc89a4a, 19.84, 8.79, 0, .15);
+  // figurehead: gilded sea serpent, enlarged so it reads from the stern-quarter hero view
   {
-    const fw = 0x8f5d2e, fg = 0xc89a4a;
-    gold.torus(fg, 10.16, 2.6, 0, .25, 0, 0, 0, .8);
-    wood.chain(fw, [V(10.35, 2.52, 0), V(11.05, 2.82, 0), V(11.65, 3.25, 0), V(12.05, 3.72, 0), V(12.35, 4.05, 0)], .23, .16);
-    wood.ball(fw, 11.25, 3.02, 0, .28, .23, .24);
-    wood.ball(fw, 12.45, 4.06, 0, .32, .26, .24);
-    wood.ball(fw, 12.8, 3.96, 0, .25, .14, .16);
-    gold.cone(fg, 12.98, 3.8, 0, .12, .24, .13, 0, -1.35);
-    wood.cone(0x7a4a22, 12.92, 4.1, 0, .11, .2, .12, 0, -1.2);
-    gold.chain(fg, [V(12.42, 4.24, .10), V(12.1, 4.46, .2), V(11.7, 4.44, .24)], .06, .02);
-    gold.chain(fg, [V(12.42, 4.24, -.10), V(12.1, 4.46, -.2), V(11.7, 4.44, -.24)], .06, .02);
-    wood.ball(0x2a1509, 12.62, 4.14, .17, .055); wood.ball(0x2a1509, 12.62, 4.14, -.17, .055);
-    for (let k = 0; k < 5; k++) {
-      const t = k / 4, x = 12.18 - t * 1.55, y = 4.2 - t * .8;
-      gold.cone(k % 2 ? 0xc89a4a : 0xb37a36, x, y + .17, 0, .10, .32, .06, 0, -.85 - t * .4);
+    const fw = 0x9a6634, fg = 0xd9a94f;
+    gold.torus(fg, 10.16, 2.6, 0, .26, 0, 0, 0, .8);
+    wood.chain(fw, [V(10.35, 2.5, 0), V(11.05, 2.82, 0), V(11.75, 3.28, 0), V(12.25, 3.82, 0), V(12.62, 4.18, 0)], .25, .18);
+    wood.ball(fw, 11.3, 3.05, 0, .32, .26, .27);
+    wood.ball(fw, 12.78, 4.22, 0, .40, .32, .30);
+    wood.ball(fw, 13.22, 4.08, 0, .31, .18, .20);
+    gold.cone(fg, 13.45, 3.9, 0, .15, .30, .16, 0, -1.35);
+    wood.cone(0x7a4a22, 13.38, 4.26, 0, .14, .25, .15, 0, -1.2);
+    gold.chain(fg, [V(12.74, 4.42, .12), V(12.34, 4.66, .24), V(11.86, 4.64, .3)], .062, .022);
+    gold.chain(fg, [V(12.74, 4.42, -.12), V(12.34, 4.66, -.24), V(11.86, 4.64, -.3)], .062, .022);
+    wood.ball(0x2a1509, 12.98, 4.32, .21, .07); wood.ball(0x2a1509, 12.98, 4.32, -.21, .07);
+    for (let k = 0; k < 6; k++) {
+      const t = k / 5, x = 12.5 - t * 1.85, y = 4.32 - t * .86;
+      gold.cone(k % 2 ? fg : 0xc08a40, x, y + .2, 0, .12, .38, .07, 0, -.85 - t * .4);
     }
     wood.chain(fw, [V(10.3, 2.44, 0), V(9.85, 2.24, 0), V(9.5, 2.44, 0)], .16, .1);
     gold.torus(fg, 9.38, 2.6, 0, .17, 0, 0, 0, .8);
@@ -698,6 +722,14 @@ function buildShip(scene, materials) {
     const edge = 1 - .16 * pow(abs(u * 2 - 1), 4) - .1 * clamp01((v - .75) / .25);
     return hex(0xfff1d8, shade * edge);
   };
+  const sailTexUV = (seed, R, C) => {
+    let su = .40 + .14 * hash(seed, 11), ou = hash(seed, 12) * (1 - su);
+    let sv = .72 + .24 * hash(seed, 13), ov = hash(seed, 14) * (1 - sv);
+    let mir = hash(seed, 15) > .5;
+    if (seed === 14) { su = .50; ou = .44; sv = .86; ov = .03; mir = false; }
+    return (r, c) => [ou + (mir ? 1 - c / C : c / C) * su, ov + (1 - r / R) * sv];
+  };
+  const sailCoord = (R, C) => (r, c) => [c / C, 1 - r / R];
   const squareSail = (m, yTop, yBot, hTop, hBot, bulge, seed) => {
     const R = 10, C = 13, mx = mAt(m, yTop);
     cloth.grid(R + 1, C + 1, (r, c) => {
@@ -711,7 +743,7 @@ function buildShip(scene, materials) {
       x += .045 * sin(u * PI * 7 + seed) * (.3 + v) * sin(PI * u);
       x += .05 * sin(v * 8.2 + seed * 1.9) * sin(PI * u);
       return V(x, y, z);
-    }, (r, c) => sailCol(c / C, r / R, seed), (r, c) => [c / C, 1 - r / R]);
+    }, (r, c) => sailCol(c / C, r / R, seed), sailTexUV(seed, R, C), sailCoord(R, C));
   };
   const triSail = (head, tack, clew, belly, seed) => {
     const R = 9, C = 9;
@@ -723,7 +755,7 @@ function buildShip(scene, materials) {
       p.z += belly * bell + .04 * sin(u * PI * 6 + seed) * sin(PI * u);
       p.x += .05 * sin(v * 6.5 + seed) * bell;
       return p;
-    }, (r, c) => sailCol(c / C, r / R, seed), (r, c) => [c / C, 1 - r / R]);
+    }, (r, c) => sailCol(c / C, r / R, seed), sailTexUV(seed, R, C), sailCoord(R, C));
   };
   const spanker = () => {
     const R = 10, C = 7;
@@ -734,7 +766,7 @@ function buildShip(scene, materials) {
       p.x -= .16 * sin(PI * v) * u;
       p.z += .30 * sin(PI * u) * sin(PI * v) + .04 * sin(u * PI * 5 + v * 3);
       return p;
-    }, (r, c) => sailCol(c / C, r / R, 7), (r, c) => [c / C, 1 - r / R]);
+    }, (r, c) => sailCol(c / C, r / R, 7), sailTexUV(7, R, C), sailCoord(R, C));
   };
   squareSail(main, 6.85, 3.95, 4.1, 3.55, .95, 2);
   squareSail(main, 10.75, 7.3, 3.45, 3.0, .88, 4);
@@ -742,8 +774,8 @@ function buildShip(scene, materials) {
   squareSail(fore, 6.45, 4.15, 3.6, 3.1, .82, 8);
   squareSail(fore, 9.85, 6.85, 2.9, 2.45, .74, 10);
   spanker();
-  triSail(MP(fore, 12.1), V(22.2, 9.1, 0), V(9.6, 6.15, 0), .5, 12);
-  triSail(MP(fore, 10.2), V(13.6, 6.0, 0), V(7.5, 4.75, 0), .38, 14);
+  triSail(MP(fore, 12.1), V(22.2, 10.0, 0), V(9.6, 6.45, 0), .5, 12);
+  triSail(MP(fore, 10.2), V(13.6, 6.3, 0), V(7.5, 4.95, 0), .38, 14);
   // furled sails on the fore topgallant and mizzen topsail yards
   const furled = (m, y, halfW) => {
     const x = mAt(m, y), pts = [];
@@ -754,8 +786,8 @@ function buildShip(scene, materials) {
   furled(fore, 12.15, 1.85);
   furled(miz, 9.15, 1.9);
   // jib stay / luff rope
-  wood.bar(0x3a3030, V(MP(fore, 12.1).x, 12.1, 0), V(22.2, 9.1, 0), .022);
-  wood.bar(0x3a3030, V(MP(fore, 10.2).x, 10.2, 0), V(13.6, 6.0, 0), .02);
+  wood.bar(0x3a3030, V(MP(fore, 12.1).x, 12.1, 0), V(22.2, 10.0, 0), .022);
+  wood.bar(0x3a3030, V(MP(fore, 10.2).x, 10.2, 0), V(13.6, 6.3, 0), .02);
 
   // ---------- gun ports with hinged lids, cannon barrels, carriages ----------
   for (const side of [-1, 1]) {
@@ -884,7 +916,7 @@ function buildShip(scene, materials) {
   stay(MP(main, main.top - .25), MP(fore, fore.deck + .4), .042);
   stay(MP(main, main.h * .82), MP(fore, fore.top - .1), .034);
   stay(MP(fore, fore.top - .2), V(12.6, 4.85, 0), .04);
-  stay(MP(fore, fore.h * .82), V(18.4, 7.66, 0), .03);
+  stay(MP(fore, fore.h * .82), V(18.4, 8.25, 0), .03);
   stay(MP(miz, miz.top - .2), MP(main, 4.2), .03);
   for (const m of masts) {
     for (const side of [-1, 1]) {
