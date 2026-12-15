@@ -5,6 +5,7 @@
 **向着更远的地方**
 
 [**在线乘车**](https://1772538871.github.io/beyond-the-blue-wallpaper/)　·　[**壁纸模式**](https://1772538871.github.io/beyond-the-blue-wallpaper/?wallpaper=1)　·　[**观看宣传片**](https://1772538871.github.io/beyond-the-blue-wallpaper/film.html)　·　[**直达花田**](https://1772538871.github.io/beyond-the-blue-wallpaper/?shot=field&s=716&t=9)
+| **海盗船与宝藏（新）** | 灯塔岛西侧海湾停泊一艘程序化海盗帆船（木纹船体、饰带、5 门炮、锚、缆绳、帆布纹理、骷髅旗、船灯、艉窗）；栈桥上有宝箱与金币堆；自由飞行按 **Y** 或 `?shot=flight&warp=pirate` 直达 |
 
 <sub>本仓库是 [tofeeqaroos76-coder/beyond-the-blue](https://github.com/tofeeqaroos76-coder/beyond-the-blue) 的「桌面壁纸时钟版」：在原版画面上加入时钟、四时段天色、真实太阳月亮、云层漂移与壁纸模式。</sub>
 
