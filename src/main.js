@@ -112,7 +112,10 @@ const keyMoonDir = new THREE.Vector3(
 const tintDay=new THREE.Color(0xfff3de),tintEvening=new THREE.Color(0xff9950),tintDawn=new THREE.Color(0xffe9d4)
 const mistDay=new THREE.Color(0x83c1eb),mistEvening=new THREE.Color(0x996f99),mistDawn=new THREE.Color(0xa8b8d8)
 const daylight = new THREE.Color(0xe1f2ff), twilit = new THREE.Color(0x9fb4ff), dawnHemi = new THREE.Color(0xc2ccff)
-const nightLight = new THREE.Color(0x8fa9dc), nightFogColor = new THREE.Color(0x15243b), moonTint = new THREE.Color(0xb9cdf5)
+const nightLight = new THREE.Color(0x86a0e0), nightFogColor = new THREE.Color(0x15243b), moonTint = new THREE.Color(0xaec4f2)
+// Hemisphere ground bounce per period: the old daytime cyan ground tinted the
+// piers and carriage sides teal-green at night. Night ground is deep navy.
+const groundDay=new THREE.Color(0x86c7d9), groundDusk=new THREE.Color(0x6b5876), groundDawn=new THREE.Color(0x9aa4c6), groundNight=new THREE.Color(0x18223f)
 function mixColors(target, pairs) {
   let r=0, g=0, b=0
   for (const [color, weight] of pairs) { r += color.r*weight; g += color.g*weight; b += color.b*weight }
@@ -581,8 +584,9 @@ function draw(dt) {
   const paletteDusk = duskMix
   const dayFactor = THREE.MathUtils.smoothstep(skyNow.sun.elevation, -2, 6)
   mixColors(skyLight.color, [[daylight, dayMix], [twilit, duskMix], [dawnHemi, dawnMix], [nightLight, nightMix]])
+  mixColors(skyLight.groundColor, [[groundDay, dayMix], [groundDusk, duskMix], [groundDawn, dawnMix], [groundNight, nightMix]])
   skyLight.intensity = 1.86*dayMix + 1.27*duskMix + 1.80*dawnMix + .46*nightMix
-  scene.environmentIntensity = .38*dayMix + .17*duskMix + .28*dawnMix + .06*nightMix
+  scene.environmentIntensity = .38*dayMix + .17*duskMix + .28*dawnMix + .035*nightMix
   renderer.toneMappingExposure = 1.02*dayMix + 1.00*duskMix + 1.08*dawnMix + .98*nightMix
   mixColors(scene.fog.color, [[mistDay, dayMix], [mistEvening, duskMix], [mistDawn, dawnMix], [nightFogColor, nightMix]])
   if (skyNow.sun.elevation > -2) {
@@ -611,7 +615,7 @@ function draw(dt) {
   train.update?.(age,practicalMix,state.wind,camera)
   strength.value=state.wind
   setTrainWake(s + (trainOffsets?.[0] ?? 0) + 9.6, state.speed * 4.95)
-  landscape.update(age,camera)
+  landscape.update(age,camera,nightMix)
   scenery.update?.(age,camera,Math.max(paletteDusk,nightMix),state.quality,state.wind)
   for(const place of [marina,beacon,villages,pathWalk,uplands,shoal]) {
     place.update?.(age,camera,place===shoal ? paletteDusk : practicalMix,state.quality,state.wind,s)

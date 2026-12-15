@@ -24,6 +24,8 @@ const stone = new THREE.Color()
 const clamp = THREE.MathUtils.clamp
 const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b)
 const cloudClock = {value: 0}
+// Night weight (0 day/dusk, 1 deep night) for the maritime concrete shader.
+const seaNight = {value: 0}
 const canopyTexture = {value:null}
 
 // Tiled, mipmapped relief. The first two channels encode local slope and
@@ -81,6 +83,7 @@ function surfaceMaterial(parameters, contrast, scale, cloudShadows = false, mari
   const material = new THREE.MeshStandardMaterial(parameters)
   material.onBeforeCompile = shader => {
     shader.uniforms.landscapeTime = cloudClock
+    shader.uniforms.seaNight = seaNight
     if(cloudShadows) {
       shader.uniforms.canopyShade=canopyTexture
       shader.uniforms.strata=strata
@@ -104,6 +107,7 @@ function surfaceMaterial(parameters, contrast, scale, cloudShadows = false, mari
       .replace('#include <common>', `#include <common>
         varying vec3 vGroundPoint;
         uniform float landscapeTime;
+        uniform float seaNight;
         ${cloudShadows ? 'varying vec2 vCliff; varying float vPass; uniform sampler2D canopyShade; uniform sampler2D strata, bayWind, yarn; uniform float grassMode; uniform float seaAir;' : ''}
         float groundHash(vec2 p) {
           vec3 r = fract(vec3(p.xyx) * vec3(.1031, .0973, .1099));
@@ -205,7 +209,9 @@ function surfaceMaterial(parameters, contrast, scale, cloudShadows = false, mari
           float h = vGroundPoint.y;
           float tide = .26 + .22*groundNoise(horizontal*2.9) + .09*grit;
           float stain = smoothstep(.48,.88,groundNoise(horizontal*5.3+h*.4));
-          diffuseColor.rgb *= mix(vec3(.16,.34,.38), vec3(1.), smoothstep(tide-.04,tide+.16,h));
+          // Night keeps the tide stain blue-grey instead of teal-green.
+          vec3 tideStain = mix(vec3(.16,.34,.38), vec3(.10,.12,.19), seaNight);
+          diffuseColor.rgb *= mix(tideStain, vec3(1.), smoothstep(tide-.04,tide+.16,h));
           diffuseColor.rgb *= mix(vec3(1.),vec3(.8,.63,.47),stain*smoothstep(1.4,4.9,h));
           diffuseColor.rgb *= 1. - .33*smoothstep(3.4,4.6,h);
         ` : ''}`)
@@ -214,7 +220,11 @@ function surfaceMaterial(parameters, contrast, scale, cloudShadows = false, mari
         float pool = groundNoise(vGroundPoint.xz*2.6 + vec2(vGroundPoint.y*2.6, landscapeTime*.85));
         float edge = 1.-smoothstep(.0,.09,abs(pool-.58));
         float indirect = .035 + .17*edge*edge;
-        outgoingLight += vec3(.13,.82,1.)*indirect*(.15+diffuseColor.rgb)*
+        // The daytime cyan water bounce would stain the piers at night; fade
+        // it and shift it toward cool blue.
+        vec3 bounceTint = mix(vec3(.13,.82,1.), vec3(.15,.24,.40), seaNight);
+        indirect *= 1.0 - .86*seaNight;
+        outgoingLight += bounceTint*indirect*(.15+diffuseColor.rgb)*
           (1.-smoothstep(.25,4.2,vGroundPoint.y)) * smoothstep(-.4,.3,vGroundPoint.y);
         #include <opaque_fragment>
       `)
@@ -700,8 +710,9 @@ export function createLandscape(scene) {
         else mesh.layers.disable(1)
       }
     },
-    update(time,camera) {
+    update(time,camera,night=0) {
       cloudClock.value = time
+      seaNight.value = night
       if(camera){
         planes.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
         for(const mesh of tiles){

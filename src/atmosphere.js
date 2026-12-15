@@ -62,17 +62,24 @@ const environment = /* glsl */ `
     float up = clamp(n.y, 0., 1.);
     vec3 col = mix(vec3(.0034,.0088,.0280), vec3(.0016,.0040,.0150), smoothstep(0.0,.72,up));
     col = mix(vec3(.0090,.0190,.0450), col, smoothstep(0.0,.22,up));
-    float band = exp(-pow(dot(n, normalize(vec3(.42,.62,-.66)))*2.7, 2.0));
-    float mw = .55 + .45*sin(dot(n,vec3(11.,7.,5.))*2.0 + sin(dot(n,vec3(23.,-17.,9.)))*1.3);
-    col += band*mw*vec3(.0090,.0120,.0240)*smoothstep(.02,.24,up)*(lod<.25?1.0:.55);
+    // The galactic band crosses the coast frame diagonally (sky az ~48 deg
+    // low-left to ~100 deg upper-right), so a faint Milky Way reads in the
+    // upper sky. Low contrast (~2-4% linear) with a soft dust lane.
+    vec3 bandAxis = normalize(vec3(.2244, -.9539, .1994));
+    float bd = dot(n, bandAxis);
+    float band = exp(-bd*bd*9.5);
+    float mw = .50 + .36*sin(dot(n,vec3(11.,7.,5.))*2.1 + sin(dot(n,vec3(23.,-17.,9.)))*1.3) + .14*sin(dot(n,vec3(31.,13.,-7.))*4.0);
+    float lane = smoothstep(.35,.75, .5 + .5*sin(dot(n,vec3(17.,-9.,13.))*3.0 + 1.2));
+    col += band*mw*vec3(.0105,.0125,.0260)*(1.0 - .55*lane)*smoothstep(.02,.16,up)*(lod<.25?1.0:.30);
     if (lod < .25) {
       float fade = smoothstep(.015,.22,up);
       float ext = smoothstep(.0,.055,up);
-      col += starLayer(n, 70., .9972, .30) * vec3(.95,.97,1.) * 1.45 * fade;
-      col += starLayer(n, 140., .9940, .25) * vec3(.82,.88,1.) * .90 * fade;
-      col += starLayer(n, 250., .9885, .34) * vec3(.72,.80,.98) * .48 * fade;
-      col += starLayer(n, 380., .9835, .30) * vec3(.62,.72,.92) * .26 * fade * ext;
-      col += starLayer(n, 70., .9990, .85) * vec3(.55,.65,.85) * .55 * fade;
+      col += starLayer(n, 68., .9958, .26) * vec3(.95,.97,1.) * 1.55 * fade;
+      col += starLayer(n, 130., .9902, .24) * vec3(.84,.90,1.) * .95 * fade;
+      col += starLayer(n, 235., .9815, .32) * vec3(.74,.82,1.) * .52 * fade;
+      col += starLayer(n, 360., .9735, .30) * vec3(.64,.74,.94) * .28 * fade * ext;
+      col += starLayer(n, 520., .9680, .28) * vec3(.60,.70,.90) * .15 * fade * ext;
+      col += starLayer(n, 68., .9992, .82) * vec3(.55,.65,.85) * .55 * fade;
     }
     return col;
   }
@@ -160,12 +167,27 @@ const environment = /* glsl */ `
     }
     eve = mix(eve, vec3(.026,.044,.161), smoothstep(.72,.94,lat*2.17));
     eve *= mix(vec3(.44,.55,.79), vec3(1.05), exp(-1.20*rel*rel));
-    // Dawn: desaturate, cool the shadows and lift the blacks into pastel.
+    // Dawn: high-key lilac/mauve pastel with lifted cloud bodies (no slate
+    // storm clouds), eased contrast and a soft peach tint on the warm tops.
+    // Dusk: keep the violet-orange drama; acid lime highlights become amber /
+    // peach-gold (lower G, a little more R) and the magenta is eased.
     float lum = dot(eve, vec3(.299,.587,.114));
-    vec3 pastel = mix(vec3(.24,.34,.64), vec3(.95,.74,.82), smoothstep(.03,.55,lum));
-    pastel = mix(vec3(lum), pastel, .60);
-    pastel = pastel*vec3(.88,.95,1.10) + vec3(.012,.017,.038);
-    eve = mix(eve, pastel, isDawn);
+    if (isDawn > .5) {
+      float lift = pow(max(lum, 0.0), .68);
+      vec3 pastel = mix(vec3(.40,.46,.80), vec3(.98,.80,.86), smoothstep(.08,.62,lift));
+      pastel = mix(vec3(lift), pastel, .78);
+      pastel = pastel*vec3(.90,.95,1.08) + vec3(.018,.020,.040);
+      float tops = smoothstep(.40,.60,lift)*(1.0 - smoothstep(.78,.95,lift));
+      pastel += vec3(.090,.034,.018)*tops*.95;
+      eve = pastel;
+    } else {
+      float hi = smoothstep(.16,.52,lum);
+      float greenish = smoothstep(.0, .10, eve.g - max(eve.r, eve.b)*.92);
+      vec3 amber = vec3(eve.r*1.10 + .03, eve.g*.72, eve.b*.94);
+      eve = mix(eve, amber, clamp(hi*.85 + greenish*.40, 0.0, 1.0));
+      eve.g -= max(0.0, eve.g - max(eve.r, eve.b)*.92)*.35;
+      eve = mix(eve, vec3(lum), .06);
+    }
     vec3 sd3 = sunVector();
     float sunAz = atan(sd3.z, sd3.x);
     float sunLat = asin(clamp(sd3.y, -1.0, 1.0));
@@ -224,39 +246,47 @@ const environment = /* glsl */ `
       trans = 1.0 - clamp(coverM*1.25, 0., 1.);
     }
     vec3 col = nightSkyBase(n, az, lod);
-    float haloMul = lod < .25 ? 1.0 : .30;
-    col += vec3(.56,.68,.96)*(exp(-ang*86.)*.50 + exp(-ang*24.)*.135 + exp(-ang*7.)*.034) * mix(.05, 1.0, trans) * haloMul;
+    // Reflections only carry a whisper of the halo/clouds so the water stays
+    // deep navy; the moon path itself is built from glints in the water shader.
+    float haloMul = lod < .25 ? 1.0 : .10;
+    col += vec3(.56,.68,.96)*(exp(-ang*86.)*.58 + exp(-ang*24.)*.155 + exp(-ang*7.)*.040) * mix(.05, 1.0, trans) * haloMul;
     col = addMoonDisc(col, n, lod, trans);
     if (useClouds > .5) {
       float ts = elapsed*.00190, tf = elapsed*.0049;
       float warp = .00079*sin(lat*32.+elapsed*.15+az*15.);
       vec4 s1 = fetchCloud(.5+(az+ts*(.88+.55*lat)+warp)*.15915494, max(0.,lat)*1.30, lod);
       vec4 s2 = fetchCloud(.5+(az+tf*(.9+1.1*lat)+.37+1.4*warp)*.15915494, max(0.,lat)*1.75+.05, lod+.12);
-      float cover = s2.b + s1.b*(1.-s2.b);
+      float cover = (s2.b + s1.b*(1.-s2.b))*.68;
       if (cover > .002) {
         float moonDot = pow(max(dot(n,mdir),0.), 1.5);
-        vec3 body = mix(vec3(.0035,.0060,.0140), vec3(.026,.038,.066), s1.r);
-        body += vec3(.030,.044,.072)*moonDot*(.3+.7*s1.r);
-        body += vec3(.36,.47,.72)*(s1.g*.5 + s2.g*.32)*(.15+.85*moonDot)*(.35+.65*clamp(moonPhase,.085,1.));
-        col = mix(col, body, cover*(lod < .25 ? 1.0 : .25));
+        vec3 body = mix(vec3(.0028,.0048,.0112), vec3(.0205,.0300,.0520), s1.r);
+        body += vec3(.0235,.0335,.0560)*moonDot*(.3+.7*s1.r);
+        body += vec3(.30,.40,.64)*(s1.g*.5 + s2.g*.32)*(.15+.85*moonDot)*(.35+.65*clamp(moonPhase,.085,1.));
+        col = mix(col, body, cover*(lod < .25 ? 1.0 : .10));
       }
     } else {
       PaintedClouds cl = paintedClouds(az, lat, lod);
+      // The night keeps both decks sparser so stars and the galactic band read.
+      cl.far.a *= .70;
+      cl.near.a *= .50;
       float a = pcCover(cl);
       if (a > .002) {
         float lumC = dot(mix(cl.far.rgb, cl.near.rgb, cl.near.a), vec3(.299,.587,.114));
         float shape = smoothstep(.26,.90,lumC);
         float moonDot = pow(max(dot(n,mdir),0.), 1.5);
-        vec3 body = mix(vec3(.0030,.0052,.0125), vec3(.018,.026,.046), shape);
-        body += vec3(.028,.040,.066)*moonDot*(.22+.78*shape);
+        vec3 body = mix(vec3(.0023,.0040,.0096), vec3(.0140,.0200,.0350), shape);
+        body += vec3(.0215,.0305,.0500)*moonDot*(.22+.78*shape);
         if (lod < .3) {
           float dAz = atan(sin(mAz - az), cos(mAz - az));
           float dLat = mLat - lat;
-          float aToward = paintedCoverAt(az + dAz*.026, lat + dLat*.026, lod);
+          PaintedClouds ct = paintedClouds(az + dAz*.026, lat + dLat*.026, lod);
+          ct.far.a *= .70;
+          ct.near.a *= .50;
+          float aToward = pcCover(ct);
           float rim = clamp(a - aToward, 0., 1.);
-          body += vec3(.46,.58,.86)*rim*(.55 + 2.2*moonDot)*(.35 + .65*clamp(moonPhase,.085,1.));
+          body += vec3(.44,.56,.84)*rim*(.55 + 2.1*moonDot)*(.35 + .65*clamp(moonPhase,.085,1.));
         }
-        col = mix(col, body, a*(lod < .25 ? 1.0 : .25));
+        col = mix(col, body, a*(lod < .25 ? 1.0 : .10));
       }
     }
     return col;
@@ -600,24 +630,25 @@ const waterFragment = /* glsl */ `
     color=mix(mix(color,sunlight,glimmer*mix(.98,.81,closeGlare)),
               color+vec3(1.55,.658,.227)*energy,dusk*(1.-night));
 
-    // Moon path: a broken silver ribbon from the horizon into the foreground,
-    // driven by the same wave-slope field as the sun glints. The reflected sky
-    // already carries the soft halo; no moon disc is drawn in the water.
+    // Moon path: a narrow ribbon of silver sparkles broken by wave crests,
+    // from the horizon into the foreground. No continuous grey wash: the
+    // reflected sky is kept dark, the path is made of glint fragments.
     vec2 moonAzVec=moonDir.xz/max(length(moonDir.xz),1e-4);
     float moonSin=clamp(moonDir.y,.02,.6);
     float moonFacing=max(dot(fwd,moonAzVec),0.);
     float moonAz=dot(side,moonAzVec);
-    float moonFan=exp(-moonAz*moonAz*210.)*smoothstep(.68,.99,moonFacing);
-    float moonReach=exp(-pow(abs(v.y-moonSin)*3.4,1.7))*smoothstep(.0015,.035,v.y);
+    float moonFan=exp(-moonAz*moonAz*430.)*smoothstep(.82,.997,moonFacing);
+    float moonReach=exp(-pow(abs(v.y-moonSin)*3.1,1.7))*smoothstep(.0015,.035,v.y);
     float moonSkew=dot(slope,side)+.275*moonAz;
     float moonAlign=exp(-moonSkew*moonSkew*240.);
     float moonRib=crestLight*crestLight*(.34+1.55*moonAlign)*(.037/(width+.009));
+    float moonSpark=smoothstep(.30,.64,crestLight)*smoothstep(.34,.66,.5+.55*(s2.b+s3.b)+.30*s0.b);
     float moonPath=moonFan*moonReach*mix(1.,.42,glass);
-    float moonEnergy=moonPath*(.055+.12*far+moonRib*2.9+streaks*(.20+.62*far));
-    moonEnergy*=smoothstep(.0,.11,wind)*(1.-smoothstep(760.,1500.,dist));
-    float moonGlitter=1.-exp(-moonEnergy*mix(.8,1.,far));
-    color=mix(color,vec3(.76,.85,1.0),clamp(moonGlitter*night*.92,0.,1.));
-    color+=vec3(.030,.040,.062)*night*moonFan*moonReach*(.4+.6*s0.b);
+    float moonEnergy=moonPath*(moonRib*5.8+moonSpark*4.5+.090+.040*far);
+    moonEnergy*=smoothstep(.0,.11,wind)*(1.-smoothstep(900.,1600.,dist));
+    float moonGlitter=1.-exp(-moonEnergy*1.2);
+    color=mix(color,vec3(.82,.90,1.0),clamp(pow(moonGlitter,1.22)*night,0.,1.));
+    color+=vec3(.022,.029,.046)*night*moonFan*moonReach*(.4+.6*s0.b);
     float wash=depth-.57*sin(t*1.48+4.4*phase)-.74*s0.b+.6*s1.b;
     float foam=(1.-smoothstep(.05,1.39,abs(wash-.2)))*(.56+.79*bubbles.a);
     foam+=exp(-3.*abs(wash-2.-.61*phase))*(.22+.78*bubbles.a);
