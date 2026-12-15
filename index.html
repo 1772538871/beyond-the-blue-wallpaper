@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#182d2a">
+  <title>海上列车 · Beyond the Blue</title>
+  <meta name="description" content="乘上海上列车，穿过盛夏花田。你也可以飞出车窗，去看灯塔、帆船和浅海里的鱼。">
+  <meta property="og:title" content="海上列车 · Beyond the Blue">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="从一扇车窗，到整片海。打开浏览器，自由探索这趟夏日旅程。">
+  <meta property="og:image" content="https://tofeeqaroos76-coder.github.io/beyond-the-blue/images/sea.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='19' fill='%23182d2a'/%3E%3Cpath d='M7 23l9-8 4 3 7-8 7 11M7 28q4-4 8 0t8 0 8 0' fill='none' stroke='%23fff5dc' stroke-width='1.4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./ui.css">
+</head>
+<body>
+  <div id="boarding" role="status">
+    <div class="ticket">
+      <svg viewBox="0 0 244 66" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+        <circle cx="169" cy="21" r="13" fill="#ffe9bd" stroke="none"/>
+        <path d="M0 46h244M16 49h212M42 49v9m42-9v9m42-9v9m42-9v9m42-9v9M17 61l14-1h61l19 1h53l17-1h35m-172 5h31m62 0h29M71 40V27q0-5 5-5h55v18zm62 0V22h52q6 0 6 6v12zm-57-14h51v8H76zm61 0h49v8h-49zM86 26v8m10-8v8m10-8v8m10-8v8m30-8v8m10-8v8m10-8v8m10-8v8M29 18q7-1 10 4 2-6 10-6m2-9q4-1 7 2 2-5 7-5"/>
+        <path d="M78 43h12m22 0h12m16 0h12m20 0h12" stroke-width="3"/>
+      </svg>
+      <p>向着更远的地方</p>
+      <div class="progress"><div id="loading-stage"></div></div>
+      <small>BEYOND THE BLUE</small>
+    </div>
+  </div>
+  <canvas id="world" aria-label="海上列车的三维旅行风景"></canvas>
+  <div id="clock" class="clock" aria-hidden="true"></div>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 1 5 5m0-5-5 5"/></symbol>
+    <symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="hide" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4v13H4Z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="frame" viewBox="0 0 24 24"><path d="M4 9V5h5m6 0h5v4m0 6v4h-5m-6 0H4v-4"/><circle cx="12" cy="12" r="2"/></symbol>
+  </svg>
+  <main id="interface">
+    <header class="top">
+      <div class="masthead">
+        <svg class="mark" viewBox="0 0 54 54" aria-hidden="true">
+          <circle cx="27" cy="27" r="25"/><path d="M5.5 34c5.5 0 7.5-2.6 12-2.6s6 2.6 11 2.6 6.5-2.6 11-2.6 6.5 2.6 9 2.6M9 40c5.5 0 7-2.5 11-2.5s5.5 2.5 10 2.5 6-2.5 10-2.5h5.2M10 28l8-7.3 6.8 5.1m-2.2 2.2 10.2-10.5L45 28M30 20a5.3 5.3 0 1 1 9-4.2"/><path class="mark-line" d="M10 28h34"/>
+        </svg>
+        <div><p class="masthead-title">海上列车</p><p class="masthead-sub">BEYOND THE BLUE</p></div>
+      </div>
+      <nav class="utilities" aria-label="界面选项">
+        <a class="film-link" href="./film.html" title="观看宣传片 · 1 分 18 秒" aria-label="观看宣传片">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M10 8.4 16 12l-6 3.6Z"/></svg><span>宣传片</span></a>
+        <button id="twilight" class="icon-button" type="button" title="切换至落日 (T)" aria-pressed="false" aria-label="切换至落日"><svg viewBox="0 0 24 24"><path d="M2 17h20M5 20h14M6 14a6 6 0 0 1 12 0M12 2v3M2.5 6.5l2 2m17-2-2 2M2 13h1m18 0h1"/></svg></button>
+        <button id="sound" class="icon-button" type="button" aria-label="开启声音" title="开启声音"><svg><use href="#mute"/></svg></button>
+        <button id="settings-button" class="icon-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-panel" aria-label="设置" title="设置"><svg><use href="#settings"/></svg></button>
+        <button id="hide-button" class="icon-button" type="button" aria-label="隐藏界面" title="隐藏界面 (H)"><svg><use href="#hide"/></svg></button>
+      </nav>
+    </header>
+    <section class="caption" aria-labelledby="journey-title">
+      <h1 id="journey-title">Beyond the <em>Blue</em></h1>
+      <p>向着更远的地方</p>
+    </section>
+    <footer class="ride">
+      <div class="ride-controls" aria-label="旅行控制">
+        <div class="control-group">
+          <button id="pause-button" class="icon-button" type="button" aria-label="暂停列车" title="暂停列车 (空格)"><svg><use href="#pause"/></svg></button>
+          <label class="picker speed" title="列车速度">
+            <span class="sr-only">列车速度</span>
+            <select id="speed" aria-label="列车速度">
+              <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+            </select>
+            <svg><use href="#chevron"/></svg>
+          </label>
+        </div>
+        <div class="control-group">
+          <label class="picker view" title="摄影机位 ([ / ])">
+            <svg><use href="#frame"/></svg><span class="sr-only">摄影机位</span>
+            <select id="view" aria-label="摄影机位">
+              <option value="coast">海天弧线</option><option value="bridge">海上铁道</option><option value="train">追逐列车</option><option value="cabin">窗外的夏天</option><option value="salon">午后车厢</option><option value="field">风中的花田</option><option value="aerial">天空之下</option><option value="cab">迎风而行</option><option value="harbor">帆港假日</option><option value="islet">海岬灯塔</option><option value="stroll">站后漫步</option><option value="free">环绕列车</option><option value="flight">自由飞行</option>
+            </select>
+            <svg><use href="#chevron"/></svg>
+          </label>
+          <button id="auto" class="auto" type="button" aria-pressed="false" title="自动切换机位"><span class="indicator"></span><span>自动运镜</span></button>
+        </div>
+        <div class="control-group">
+          <button id="explore" class="auto" type="button" title="自由飞行 (F)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m21 3-7 18-3-8-8-3Z M11 13 21 3"/></svg><span>自由飞行</span></button>
+        </div>
+        <div class="control-group">
+          <button id="photo" class="icon-button" type="button" aria-label="拍照" title="拍照 (P)"><svg><use href="#camera"/></svg></button>
+        </div>
+      </div>
+      <p class="camera-tip" id="camera-tip" hidden>拖动旋转 · 右键拖动平移 · 滚动缩放</p>
+    </footer>
+    <aside id="flight-guide" hidden>
+      <div class="places" role="group" aria-label="自由飞行目的地">
+        <button type="button" data-warp="sea" data-key="1" aria-keyshortcuts="1"><small>1</small>浪尖</button>
+        <button type="button" data-warp="high" data-key="2" aria-keyshortcuts="2"><small>2</small>云下</button>
+        <button type="button" data-warp="cape" data-key="3" aria-keyshortcuts="3"><small>3</small>花坡</button>
+        <button type="button" data-warp="beacon" data-key="4" aria-keyshortcuts="4"><small>4</small>灯塔</button>
+        <button type="button" data-warp="port" data-key="5" aria-keyshortcuts="5"><small>5</small>帆港</button>
+        <button type="button" data-warp="alps" data-key="6" aria-keyshortcuts="6"><small>6</small>群峰</button>
+        <button type="button" data-warp="village" data-key="7" aria-keyshortcuts="7"><small>7</small>山村</button>
+        <button type="button" data-warp="station" data-key="8" aria-keyshortcuts="8"><small>8</small>小站</button>
+        <button type="button" data-warp="dock" data-key="9" aria-keyshortcuts="9"><small>9</small>码头</button>
+        <button type="button" data-warp="mill" data-key="0" aria-keyshortcuts="0"><small>0</small>水车</button>
+        <button type="button" data-warp="lane" data-key="j" aria-keyshortcuts="J"><small>J</small>老街</button>
+        <button type="button" data-warp="pass" data-key="k" aria-keyshortcuts="K"><small>K</small>鸟居</button>
+        <button type="button" data-warp="grove" data-key="l" aria-keyshortcuts="L"><small>L</small>林间</button>
+        <button type="button" data-warp="cafe" data-key="b" aria-keyshortcuts="B"><small>B</small>港街</button>
+        <button type="button" data-warp="dune" data-key="n" aria-keyshortcuts="N"><small>N</small>草甸</button>
+        <button type="button" data-warp="fish" data-key="m" aria-keyshortcuts="M"><small>M</small>游鱼</button>
+        <button type="button" data-warp="chime" data-key="v" aria-keyshortcuts="V"><small>V</small>风铃</button>
+        <button type="button" data-warp="berth" data-key="r" aria-keyshortcuts="R"><small>R</small>泊位</button>
+      </div>
+      <span>WASD 移动　Q 降低　E 升高　Shift 加速　拖动环顾　F 回到列车</span>
+    </aside>
+    <section id="settings-panel" class="settings-panel" role="dialog" aria-labelledby="settings-title" hidden>
+      <div class="settings-heading"><h2 id="settings-title">旅行设置</h2><a class="project-link" href="https://github.com/tofeeqaroos76-coder/beyond-the-blue" target="_blank" rel="noopener noreferrer" title="项目介绍、玩法与源码">GitHub</a><button id="close-settings" class="icon-button" type="button" aria-label="关闭设置">×</button></div>
+      <label class="setting"><span>草地 · G</span><select id="grass" aria-label="草地表现"><option value="3">风草</option><option value="1">风纹</option><option value="2">绒层</option><option value="0">原版草片</option></select></label>
+      <label class="setting"><span>画质</span><select id="quality"><option value="low">流畅</option><option value="medium" selected>均衡</option><option value="high">细致</option></select></label>
+      <label class="setting"><span>天空　C</span><select id="sky"><option value="painted">盛夏绘景</option><option value="volume">程序积云</option></select></label>
+      <label class="setting volume-setting"><span>海面风力</span><input id="wind" type="range" min="0" max="155" value="82"></label>
+      <label class="setting"><span>时间</span><select id="time-mode" aria-label="时间模式"><option value="live">跟随真实时间</option><option value="cycle">加速循环</option><option value="manual">手动时刻</option></select></label>
+      <label class="setting time-hour-setting"><span>时刻</span><input id="time-hour" type="range" min="0" max="1439" step="1" value="720"></label>
+      <label class="setting"><span>时钟</span><input id="clock-toggle" type="checkbox" checked></label>
+      <label class="setting"><span>风浪与轮轨</span><input id="ambient" type="checkbox" checked></label>
+      <label class="setting volume-setting"><span>音量</span><input id="volume-input" type="range" min="0" max="100" value="60"></label>
+      <div class="setting music-setting"><span>本地音乐</span><label for="music" class="file-button">选择音频</label><input id="music" type="file" accept="audio/*" class="sr-only"></div>
+      <div id="music-info" class="music-info" hidden><span id="music-name"></span><button id="clear-music" type="button">移除</button></div>
+    </section>
+  </main>
+  <button id="restore" type="button" hidden aria-label="恢复界面 (H)"><svg><use href="#hide"/></svg><span>恢复界面</span></button>
+  <p id="notice" class="sr-only" role="status"></p>
+  <script type="module" src="./ui.js"></script>
+</body>
+</html>
