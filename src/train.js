@@ -178,12 +178,13 @@ function windowBounce(material, grain = 0) {
   material.onBeforeCompile = shader => {
     shader.uniforms.seaTime = wind;
     shader.uniforms.twilight = twilight;
+    shader.uniforms.night = skyLight.uniforms.night;
     shader.uniforms.nearestMast = nearestMast;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 cabinPoint, cabinNormal, cabinView; uniform float nearestMast; varying float mast;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ncabinPoint = position;\ncabinNormal = normal;\ncabinView = (cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix)-position;\nmast = nearestMast + modelMatrix[3].x + position.x*modelMatrix[0].x - .32*(position.z+1.) + .095*(position.y-2.);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float seaTime, twilight; varying vec3 cabinPoint, cabinNormal, cabinView; varying float mast;')
+      .replace('#include <common>', '#include <common>\nuniform float seaTime, twilight, night; varying vec3 cabinPoint, cabinNormal, cabinView; varying float mast;')
       .replace('#include <opaque_fragment>', `
         vec3 p = cabinPoint;
         vec3 n = normalize(cabinNormal);
@@ -230,6 +231,8 @@ function windowBounce(material, grain = 0) {
         ambient *= .84+.16*cos(.89*p.x+1.1);
         ambient *= mix(vec3(1.),vec3(.68,.51,.61),twilight);
         ambient += vec3(3.1,1.31,.36)*lamp;
+        // Night: the cabin lamps fill the interior with warm light.
+        ambient += vec3(.85,.42,.16)*night*occlusion*(.72+.28*lamp*4.);
         vec3 sunColor = mix(vec3(3.84,2.82,1.89),vec3(4.98,1.61,.57),twilight);
         vec3 reflected = reflect(-v,n);
         float sheen = pow(1.-max(0.,dot(v,n)),3.6)*.63;
@@ -246,7 +249,7 @@ function windowBounce(material, grain = 0) {
           albedo = mix(albedo,vec3(.69,.42,.20),rub*(.80+.2*sin(veins*.054)));
         }
         if(grain>.9 && n.y>.95 && p.y>2.16 && p.y<2.22) albedo*=vec3(.63,.57,.60);
-        outgoingLight = albedo*(ambient+sunColor*sun) + totalEmissiveRadiance*.37;
+        outgoingLight = albedo*(ambient+sunColor*sun*(1.-.88*night)) + totalEmissiveRadiance*(.37+.55*night);
         outgoingLight += vec3(.58,.82,1.) * reflection * (.023+sheen) * occlusion;
         outgoingLight += vec3(1.,.82,.56)*pow(max(.0,n.y),3.)*exp(-18.*abs(abs(p.z)-1.275))*sun*.32;
         outgoingLight += sunColor*(.13+sheen)*glint*beam;
@@ -290,6 +293,9 @@ function glazing() {
         tint *= 1.0-.235*bevel;
         tint += vec3(.45,.65,.85)*f;
         tint = mix(tint,tint*vec3(.73,.54,.72)+vec3(.24,.071,.018)*exp(-12.*abs(r.y)),twilight);
+        // Night carriage lighting: warm glowing panes behind the glass.
+        float paneGlow=.80+.20*sin(coord.x*1.7+2.1);
+        tint=mix(tint,vec3(1.20,.58,.21)*paneGlow+tint*.16,night*.88);
         float opacity = facing > 0. ? .84+.12*f : .008+.033*f;
         // As the seat mesh falls below window-detail scale, ease it into
         // a distant fabric silhouette in the existing pane draw.

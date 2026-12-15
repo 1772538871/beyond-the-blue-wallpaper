@@ -112,11 +112,22 @@ export function periodHour(date, latitude, longitude, period) {
   const samples = []
   for (let m = 0; m <= 1440; m += 10) {
     const t = new Date(base.getTime() + m * 60000)
-    samples.push({ h: m / 60, e: sunPosition(t, latitude, longitude).elevation })
+    const sun = sunPosition(t, latitude, longitude)
+    const moon = moonPosition(t, latitude, longitude, sun.longitude)
+    samples.push({ h: m / 60, e: sun.elevation, me: moon.elevation })
   }
   if (period === 'day') return samples.reduce((a, b) => (b.e > a.e ? b : a)).h
-  if (period === 'night') return samples.reduce((a, b) => (b.e < a.e ? b : a)).h
-  const threshold = 2
+  if (period === 'night') {
+    // Deep enough for night, with the real moon as high as possible so its
+    // phase is taken from a meaningful moment. The key light itself uses the
+    // composition moon in main.js, so a preset night always has a moon.
+    const dark = samples.filter(s => s.e < -8)
+    if (dark.length) return dark.reduce((a, b) => (b.me > a.me ? b : a)).h
+    return samples.reduce((a, b) => (b.e < a.e ? b : a)).h
+  }
+  // Dawn is the sunrise moment (civil twilight, sun at the horizon); dusk
+  // keeps the sun just above the horizon for the warm low-sun look.
+  const threshold = period === 'dawn' ? 0 : 2
   for (let i = 1; i < samples.length; i++) {
     const prev = samples[i - 1], cur = samples[i]
     if (period === 'dawn' && prev.e < threshold && cur.e >= threshold) return cur.h

@@ -42,8 +42,7 @@ const state = {
   currentPeriod: '',
 }
 
-let lightMix=state.dusk
-let nightMix=0, dawnMix=0
+let dayMix=1, duskMix=0, dawnMix=0, nightMix=0
 let skyNow=skyState(new Date(), state.latitude, state.longitude)
 const SKY_CYCLE_MS=600000
 let skyCycleStart=performance.now()
@@ -58,16 +57,18 @@ function skyDate(nowMs){
     const d=new Date(); d.setHours(0,0,0,0)
     return new Date(d.getTime()+state.manualHour*3600000)
   }
-  return new Date(nowMs)
+  // nowMs is a performance-timeline stamp; live mode needs the wall clock so
+  // the wallpaper follows the real time of day.
+  return new Date()
 }
 function syncSky(nowMs, force=false){
   if(!force && nowMs-skyStamp<250) return
   skyStamp=nowMs
   skyNow=skyState(skyDate(nowMs), state.latitude, state.longitude)
   const period = skyNow.night > .5 ? 'night' : skyNow.twilight > .5 ? (skyNow.rising ? 'dawn' : 'dusk') : 'day'
-  if (period !== state.currentPeriod) { state.currentPeriod = period; publish() }
   const duskFlag = period === 'dusk' ? 1 : 0
   if (state.dusk !== duskFlag) state.dusk = duskFlag
+  if (period !== state.currentPeriod) { state.currentPeriod = period; publish() }
 }
 if (state.period && state.period !== 'custom') {
   state.timeMode = 'manual'
@@ -99,10 +100,24 @@ sun.shadow.normalBias = 0.045
 sun.shadow.radius = 2.5
 scene.add(skyLight, sun, sun.target)
 const sunOffset = new THREE.Vector3(-0.58, 0.87, 0.53).normalize().multiplyScalar(120)
-const tintDay=new THREE.Color(0xfff3de),tintEvening=new THREE.Color(0xff9950)
-const mistDay=new THREE.Color(0x83c1eb),mistEvening=new THREE.Color(0x996f99)
-const daylight = new THREE.Color(0xe1f2ff), twilit = new THREE.Color(0x9fb4ff)
-const nightLight = new THREE.Color(0xa9bfe6), nightFogColor = new THREE.Color(0x182a44), moonTint = new THREE.Color(0xb9cdf5)
+// Night key light uses a composition moon (az 70 deg, el 12.5 deg) so every
+// preset night has a visible moon above the coast horizon; the real lunar
+// phase (from skyclock.js) still shapes the crescent. The sun stays real.
+const DEG = Math.PI / 180, KEY_MOON_AZ = 70, KEY_MOON_EL = 12.5
+const keyMoonDir = new THREE.Vector3(
+  Math.cos(KEY_MOON_EL * DEG) * Math.cos((KEY_MOON_AZ - 90) * DEG),
+  Math.sin(KEY_MOON_EL * DEG),
+  Math.cos(KEY_MOON_EL * DEG) * Math.sin((KEY_MOON_AZ - 90) * DEG)
+).normalize()
+const tintDay=new THREE.Color(0xfff3de),tintEvening=new THREE.Color(0xff9950),tintDawn=new THREE.Color(0xffe9d4)
+const mistDay=new THREE.Color(0x83c1eb),mistEvening=new THREE.Color(0x996f99),mistDawn=new THREE.Color(0xa8b8d8)
+const daylight = new THREE.Color(0xe1f2ff), twilit = new THREE.Color(0x9fb4ff), dawnHemi = new THREE.Color(0xc2ccff)
+const nightLight = new THREE.Color(0x8fa9dc), nightFogColor = new THREE.Color(0x15243b), moonTint = new THREE.Color(0xb9cdf5)
+function mixColors(target, pairs) {
+  let r=0, g=0, b=0
+  for (const [color, weight] of pairs) { r += color.r*weight; g += color.g*weight; b += color.b*weight }
+  return target.setRGB(r, g, b)
+}
 const sunDirection = sunOffset.clone().normalize()
 scene.environment = reflectionSky(sunDirection)
 scene.environmentIntensity = 0.38
@@ -509,7 +524,9 @@ function render(dt) {
   sceneCalls = renderer.info.render.calls
   sceneTriangles = renderer.info.render.triangles
   if (hasLens) {
-    glow.uniforms.sunset.value=lightMix
+    glow.uniforms.sunset.value=duskMix
+    glow.uniforms.dawn.value=dawnMix
+    glow.uniforms.night.value=nightMix
     glow.uniforms.travelTime.value=age
     glow.draw(renderer,postCamera,size)
     renderer.setRenderTarget(null)
@@ -556,24 +573,25 @@ function draw(dt) {
   currentViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   const sunEl = skyNow.sun.elevation * Math.PI / 180
   const sunAzWorld = (skyNow.sun.azimuth - 90) * Math.PI / 180
-  const moonEl = skyNow.moon.elevation * Math.PI / 180
-  const moonAzWorld = (skyNow.moon.azimuth - 90) * Math.PI / 180
   const sunDir = new THREE.Vector3(Math.cos(sunEl) * Math.cos(sunAzWorld), Math.sin(sunEl), Math.cos(sunEl) * Math.sin(sunAzWorld))
-  const moonDir = new THREE.Vector3(Math.cos(moonEl) * Math.cos(moonAzWorld), Math.sin(moonEl), Math.cos(moonEl) * Math.sin(moonAzWorld))
-  const duskParam = Math.max(lightMix, nightMix)
+  const moonDir = keyMoonDir
+  // Artificial light keeps burning from dusk through night and only simmers
+  // at dawn; evening colours (grass, fish, warm tints) follow dusk alone.
+  const practicalMix = THREE.MathUtils.clamp(duskMix + nightMix + .4 * dawnMix, 0, 1)
+  const paletteDusk = duskMix
   const dayFactor = THREE.MathUtils.smoothstep(skyNow.sun.elevation, -2, 6)
-  skyLight.color.copy(daylight).lerp(twilit, lightMix).lerp(nightLight, nightMix)
-  skyLight.intensity = (1.86 - .59 * lightMix) * (1 - .62 * nightMix)
-  scene.environmentIntensity = (.38 - .205 * lightMix) * (1 - .70 * nightMix)
-  renderer.toneMappingExposure = 1.02 + nightMix * 0.18
-  scene.fog.color.copy(mistDay).lerp(mistEvening, lightMix).lerp(nightFogColor, nightMix)
+  mixColors(skyLight.color, [[daylight, dayMix], [twilit, duskMix], [dawnHemi, dawnMix], [nightLight, nightMix]])
+  skyLight.intensity = 1.86*dayMix + 1.27*duskMix + 1.80*dawnMix + .46*nightMix
+  scene.environmentIntensity = .38*dayMix + .17*duskMix + .28*dawnMix + .06*nightMix
+  renderer.toneMappingExposure = 1.02*dayMix + 1.00*duskMix + 1.08*dawnMix + .98*nightMix
+  mixColors(scene.fog.color, [[mistDay, dayMix], [mistEvening, duskMix], [mistDawn, dawnMix], [nightFogColor, nightMix]])
   if (skyNow.sun.elevation > -2) {
-    sun.color.copy(tintDay).lerp(tintEvening, lightMix)
-    sun.intensity = (2.77 - .66 * lightMix) * dayFactor
+    mixColors(sun.color, [[tintDay, dayMix], [tintEvening, duskMix], [tintDawn, dawnMix], [moonTint, nightMix]])
+    sun.intensity = dayFactor * (2.77*dayMix + 2.0*duskMix + 1.5*dawnMix)
     sunOffset.copy(sunDir).multiplyScalar(120)
   } else {
     sun.color.copy(moonTint)
-    sun.intensity = .95 * nightMix * THREE.MathUtils.smoothstep(skyNow.moon.elevation, -3, 8)
+    sun.intensity = 1.55 * nightMix
     sunOffset.copy(moonDir).multiplyScalar(120)
   }
   if(['flight','free','harbor','islet','stroll'].includes(state.view)){
@@ -589,15 +607,17 @@ function draw(dt) {
     light.position.x = 0.12 * Math.sin(age * 0.61 + i)
     light.position.z = 0.055 * Math.cos(age * 0.48 + i)
   })
-  gulls(age,camera,s,duskParam)
-  train.update?.(age,duskParam,state.wind,camera)
+  gulls(age,camera,s,paletteDusk)
+  train.update?.(age,practicalMix,state.wind,camera)
   strength.value=state.wind
   setTrainWake(s + (trainOffsets?.[0] ?? 0) + 9.6, state.speed * 4.95)
   landscape.update(age,camera)
-  scenery.update?.(age,camera,duskParam,state.quality,state.wind)
-  for(const place of [marina,beacon,villages,pathWalk,uplands,shoal]) place.update?.(age,camera,duskParam,state.quality,state.wind,s)
-  const glass = Math.min(.92, .20*duskParam + (state.view==='aerial' ? .61 : state.view==='coast' ? .15 : .025))
-  atmosphere.update(age, camera, state.wind*(1.-.53*glass), glass, sunAzWorld, lightMix, nightMix, Math.sin(sunEl), dawnMix, moonDir, skyNow.moon.phase)
+  scenery.update?.(age,camera,Math.max(paletteDusk,nightMix),state.quality,state.wind)
+  for(const place of [marina,beacon,villages,pathWalk,uplands,shoal]) {
+    place.update?.(age,camera,place===shoal ? paletteDusk : practicalMix,state.quality,state.wind,s)
+  }
+  const glass = Math.min(.92, .20*Math.max(duskMix,nightMix) + (state.view==='aerial' ? .61 : state.view==='coast' ? .15 : .025))
+  atmosphere.update(age, camera, state.wind*(1.-.53*glass), glass, sunAzWorld, duskMix, nightMix, Math.sin(sunEl), dawnMix, moonDir, skyNow.moon.phase)
   atmosphere.reflect(renderer,camera,train.group,size,state.quality,!['cabin','salon','field','cab'].includes(state.view),landscape.mirror)
   render(dt)
   cut = false
@@ -611,10 +631,15 @@ function frame(now) {
   const dt = Math.min(Math.max((now - last) / 1000, 0.001), 0.07)
   last = now
   syncSky(now)
-  const duskTarget = skyNow.twilight, nightTarget = skyNow.night, dawnTarget = skyNow.dawn
-  if (Math.abs(lightMix-duskTarget)>.0005) {
-    lightMix=THREE.MathUtils.damp(lightMix,duskTarget,2.2,dt)
-    if(Math.abs(lightMix-duskTarget)<.001)lightMix=duskTarget
+  const dayTarget = skyNow.day, duskTarget = skyNow.twilight - skyNow.dawn, nightTarget = skyNow.night, dawnTarget = skyNow.dawn
+  if (Math.abs(dayMix-dayTarget)>.0005) {
+    dayMix=THREE.MathUtils.damp(dayMix,dayTarget,2.2,dt)
+    if(Math.abs(dayMix-dayTarget)<.001)dayMix=dayTarget
+    dirty=true
+  }
+  if (Math.abs(duskMix-duskTarget)>.0005) {
+    duskMix=THREE.MathUtils.damp(duskMix,duskTarget,2.2,dt)
+    if(Math.abs(duskMix-duskTarget)<.001)duskMix=duskTarget
     dirty=true
   }
   if (Math.abs(nightMix-nightTarget)>.0005) {
@@ -794,7 +819,7 @@ window.journey.ready = atmosphere.ready.then(() => {
   performance.mark("scene")
   atmosphere.setSky(state.sky)
   syncSky(performance.now(), true)
-  lightMix = skyNow.twilight; nightMix = skyNow.night; dawnMix = skyNow.dawn
+  dayMix = skyNow.day; duskMix = skyNow.twilight - skyNow.dawn; dawnMix = skyNow.dawn; nightMix = skyNow.night
   draw(1)
   performance.mark("first-frame")
   last=performance.now()

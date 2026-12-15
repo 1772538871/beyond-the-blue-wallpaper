@@ -25,16 +25,16 @@ const environment = /* glsl */ `
   uniform sampler2D evening;
   const float PI = 3.141592653589793;
   ${cloudShader}
-  // Night sky: deep gradient + hashed stars. No extra assets.
-  float starLayer(vec3 n, float scale, float thresh, float radius) {
-    vec3 p = n * scale;
-    vec3 id = floor(p);
-    vec3 f = fract(p) - .5;
-    float h = fract(sin(dot(id, vec3(127.1,311.7,74.7))) * 43758.5453);
-    float h2 = fract(sin(dot(id, vec3(269.5,183.3,246.1))) * 45589.13);
-    float tw = .78 + .22*sin(elapsed*1.6 + h2*60.);
-    return step(thresh, h) * (1. - smoothstep(radius*.15, radius, length(f))) * tw;
+  vec3 sunVector() {
+    float c = sqrt(max(0., 1. - sunHeight*sunHeight));
+    return vec3(solar.x*c, sunHeight, solar.y*c);
   }
+  // Triangle wave with period 2: a mirror-repeated tile coordinate.
+  float mirroredTile(float t) {
+    t = mod(t, 2.0);
+    return 1.0 - abs(t - 1.0);
+  }
+  // Seam-blended wrap for the smooth painted sky gradient (no cloud detail).
   vec4 paintedSample(sampler2D tex, float u, float v, float lod) {
     float fx = fract(u);
     float edge = smoothstep(-.087,.087, fract(u+.5)-.5);
@@ -47,66 +47,255 @@ const environment = /* glsl */ `
     }
     return c;
   }
-  vec3 nightSky(vec3 n) {
+  float starLayer(vec3 n, float scale, float thresh, float radius) {
+    vec3 p = n * scale;
+    vec3 id = floor(p);
+    vec3 f = fract(p) - .5;
+    float h = fract(sin(dot(id, vec3(127.1,311.7,74.7))) * 43758.5453);
+    float h2 = fract(sin(dot(id, vec3(269.5,183.3,246.1))) * 45589.13);
+    float tw = .78 + .22*sin(elapsed*1.6 + h2*60.);
+    return step(thresh, h) * (1. - smoothstep(radius*.15, radius, length(f))) * tw;
+  }
+  // Night sky: deep navy zenith, faint airglow at the horizon, a low-contrast
+  // galactic band and layered stars (bright rare ones, many dim ones).
+  vec3 nightSkyBase(vec3 n, float az, float lod) {
     float up = clamp(n.y, 0., 1.);
-    vec3 col = mix(vec3(.014,.036,.086), vec3(.0015,.005,.020), smoothstep(0., .72, up));
-    col = mix(col, vec3(.022,.052,.104), exp(-up*9.));
-    float fade = smoothstep(.02, .22, n.y);
-    col += starLayer(n, 210., .994, .34) * vec3(.78,.86,1.) * .9 * fade;
-    col += starLayer(n, 120., .997, .20) * vec3(.95,.97,1.) * 1.7 * fade;
-    col += starLayer(n, 320., .9985, .40) * vec3(.72,.80,.95) * .55 * fade;
+    vec3 col = mix(vec3(.0034,.0088,.0280), vec3(.0016,.0040,.0150), smoothstep(0.0,.72,up));
+    col = mix(vec3(.0090,.0190,.0450), col, smoothstep(0.0,.22,up));
+    float band = exp(-pow(dot(n, normalize(vec3(.42,.62,-.66)))*2.7, 2.0));
+    float mw = .55 + .45*sin(dot(n,vec3(11.,7.,5.))*2.0 + sin(dot(n,vec3(23.,-17.,9.)))*1.3);
+    col += band*mw*vec3(.0090,.0120,.0240)*smoothstep(.02,.24,up)*(lod<.25?1.0:.55);
+    if (lod < .25) {
+      float fade = smoothstep(.015,.22,up);
+      float ext = smoothstep(.0,.055,up);
+      col += starLayer(n, 70., .9972, .30) * vec3(.95,.97,1.) * 1.45 * fade;
+      col += starLayer(n, 140., .9940, .25) * vec3(.82,.88,1.) * .90 * fade;
+      col += starLayer(n, 250., .9885, .34) * vec3(.72,.80,.98) * .48 * fade;
+      col += starLayer(n, 380., .9835, .30) * vec3(.62,.72,.92) * .26 * fade * ext;
+      col += starLayer(n, 70., .9990, .85) * vec3(.55,.65,.85) * .55 * fade;
+    }
     return col;
   }
-  vec3 sampleSky(vec3 ray, float lod) {
-    vec3 n = normalize(ray);
-    float lat = asin(clamp(n.y,-1.,1.));
-    float az = atan(n.z,n.x);
-    float sunSin = clamp(sunHeight, -1., 1.);
-    float sunCos = sqrt(max(0., 1. - sunSin*sunSin));
-    vec3 sunDir = normalize(vec3(solar.x*sunCos, sunSin, solar.y*sunCos));
-    vec3 sky;
-    if (useClouds>.5) {
-      sky = summerClouds(n,az,lat,lod);
-    } else {
-    float q = lat * 2.58;
-    float v = 0.004 + q + 0.015*sin(az*7.+.17)*q;
-    float u = (az + 0.24) * (4. / (2. * PI)) + 0.506;
-    sky = paintedSample(environmentMap, u, v, lod).rgb;
-    float cloudDrift = elapsed * 0.00022 * (0.6 + 0.4*q);
-    vec4 cloudTex = paintedSample(cloudMap, u + cloudDrift, v, lod);
-    sky = mix(sky, cloudTex.rgb, cloudTex.a);
-    sky=mix(sky,vec3(.012,.141,.57),smoothstep(.755,1.015,v));
-    sky = mix(sky,vec3(.006,.056,.28),smoothstep(.47,1.5,lat));
-    float sun = pow(max(0.,dot(n,sunDir)),10.);
-    sky = sky * vec3(1.11,1.06,1.01) + vec3(.004,.095,.049) * (1.0-sky.b*.46);
-    sky += vec3(.105,.15,.09) * sun;
-    sky=mix(vec3(.43,.715,.985),sky,smoothstep(-.006,.032,lat));
-    if (dusk>.001){
-      float rel=atan(n.z*solar.x-n.x*solar.y, dot(n.xz,solar));
-      float x=fract(rel*.477465+.482 + elapsed*0.00015);
-      float y=clamp(lat*2.17+.058,.058,1.);
-      vec3 sunset=textureLod(evening,vec2(.075+.85*x,y),lod).rgb;
-      if(abs(x-.5)>.414){
-        float h=fract(x+.5)-.5;
-        sunset=mix(textureLod(evening,vec2(.925+.85*h,y),lod).rgb, textureLod(evening,vec2(.075+.85*h,y),lod).rgb,smoothstep(-.085,.085,h));
-      }
-      float radius=length(vec2(rel,lat-.071));
-      sunset=mix(sunset,vec3(.026,.044,.161),smoothstep(.72,.94,lat*2.17));
-      sunset*=mix(vec3(.44,.55,.79),vec3(1.05),exp(-1.20*rel*rel));
-      sunset+=vec3(1.,.60,.21)*(.24*exp(-4.5*radius)+.82*exp(-25.*radius));
-      if(lod<.1) sunset+=vec3(1.4,1.7,1.62)*(1.-smoothstep(.013,.015,radius));
-      sunset=mix(sunset, sunset*vec3(.88,.94,1.08) + vec3(.055,.028,.035), dawn);
-      sky=mix(sky,sunset,dusk);
-    }
-    }
-    if (night > .001) {
-      sky = mix(sky, nightSky(n), night);
-      float md = max(dot(n, moonDir), 0.);
-      float disc = smoothstep(.99987, .99995, md);
-      float halo = pow(md, 420.)*.50 + pow(md, 48.)*.10;
-      sky += (vec3(.92,.95,1.) * disc * 1.25 + vec3(.18,.26,.42) * halo * (.35 + .65*moonPhase)) * night;
+  // Painted cloud decks. The far deck (4 mirror tiles per turn = 90 deg of
+  // unique texture) drifts ~6.4 deg/min and is fainter; the near deck (2
+  // mirror tiles per turn = 180 deg) is larger, brighter and drifts ~17
+  // deg/min. Their composite period is 360 deg, so no cloud repeats exactly.
+  struct PaintedClouds { vec4 far; vec4 near; };
+  vec4 mirrorCloud(float u, float v, float lod) {
+    float m = mirroredTile(u);
+    return textureLod(cloudMap, vec2(.070 + .860*m, clamp(v, 0.0, 1.0)), lod);
+  }
+  PaintedClouds paintedClouds(float az, float lat, float lod) {
+    PaintedClouds c;
+    float q = lat*2.58;
+    float uf = az*(2.0/PI) + .34 + elapsed*.00133;
+    float vf = .010 + q*1.06 + .013*sin(az*7.+.17)*q;
+    c.far = mirrorCloud(uf, vf, lod);
+    if (lod < .3) {
+      float un = az/PI - .22 + elapsed*.00162;
+      float vn = .004 + q*.82 + .020*sin(az*5.+1.7)*q;
+      c.near = mirrorCloud(un, vn, lod);
+    } else c.near = vec4(0.);
+    c.far.a *= .95;
+    c.near.a *= .26;
+    // the near deck reads a little bluer/hazier so the far deck keeps the detail
+    c.near.rgb = mix(c.near.rgb, vec3(.62,.78,.96), .14);
+    return c;
+  }
+  float pcCover(PaintedClouds c) { return c.near.a + c.far.a*(1.0 - c.near.a); }
+  float paintedCoverAt(float az, float lat, float lod) { return pcCover(paintedClouds(az,lat,lod)); }
+  // Day sky: painted gradient + two cloud decks, with the sun and its halo
+  // occluded by the cloud cover at the sun direction, and silver linings on
+  // cloud edges facing the sun.
+  vec3 paintedDay(vec3 n, float az, float lat, float lod, PaintedClouds cl) {
+    float q = lat*2.58;
+    float v = .004 + q + .015*sin(az*7.+.17)*q;
+    float u = (az + .24)*(4.0/(2.0*PI)) + .506;
+    vec3 sky = paintedSample(environmentMap, u, v, lod).rgb;
+    sky = mix(sky, vec3(.012,.141,.57), smoothstep(.755,1.015,v));
+    sky = mix(sky, vec3(.006,.056,.28), smoothstep(.47,1.5,lat));
+    sky = mix(sky, cl.far.rgb, cl.far.a);
+    sky = mix(sky, cl.near.rgb, cl.near.a);
+    sky = sky*vec3(1.11,1.06,1.01) + vec3(.004,.095,.049)*(1.0 - sky.b*.46);
+    vec3 sd3 = sunVector();
+    float sd = max(dot(n, sd3), 0.0);
+    float ang = acos(clamp(dot(n, sd3), -1.0, 1.0));
+    sky += vec3(.105,.15,.09) * pow(sd, 10.0);
+    sky = mix(vec3(.43,.715,.985), sky, smoothstep(-.006,.032,lat));
+    if (lod < .3) {
+      float sunAz = atan(sd3.z, sd3.x);
+      float sunLat = asin(clamp(sd3.y, -1.0, 1.0));
+      float cover = paintedCoverAt(sunAz, sunLat, .25);
+      float trans = 1.0 - clamp(cover*1.2, 0.0, 1.0);
+      sky += vec3(.10,.14,.09) * pow(sd, 10.0) * mix(.20, 1.0, trans);
+      float disc = 1.0 - smoothstep(.0046, .0062, ang);
+      sky += vec3(1.35,1.18,.92) * disc * 2.0 * smoothstep(.16,.80,trans);
+      sky += vec3(1.0,.86,.66) * exp(-ang*34.0) * .55 * mix(.10,1.0,trans);
+      float aHere = pcCover(cl);
+      float dAz = atan(sin(sunAz-az), cos(sunAz-az));
+      float dLat = sunLat - lat;
+      float aToward = paintedCoverAt(az + dAz*.026, lat + dLat*.026, lod);
+      float rim = clamp(aHere - aToward, 0.0, 1.0);
+      sky += vec3(1.6,1.35,1.0) * rim * (.28 + 2.3*exp(-ang*1.7));
+      sky += vec3(1.1,.95,.72) * (cover*(1.0-cover)*4.0) * exp(-ang*2.2) * .30;
     }
     return sky;
+  }
+  // Dusk / dawn painted sky. Two mirror tiles per turn around the sun (the
+  // same window as the base mapping no longer repeats every 120 deg). Dawn
+  // mirrors the mapping and re-grades the palette to a cool, high-key pastel.
+  vec3 paintedEvening(vec3 n, float az, float lat, float lod, float isDawn) {
+    float rel = atan(n.z*solar.x - n.x*solar.y, dot(n.xz, solar));
+    float dir = mix(1.0, -1.0, isDawn);
+    float t = dir*rel/PI + .494 + elapsed*.00062;
+    float y = clamp(mix(.058, .085, isDawn) + lat*mix(2.17, 1.92, isDawn), .052, 1.0);
+    float u = .070 + .860*mirroredTile(t);
+    vec3 eve = textureLod(evening, vec2(u, y), lod).rgb;
+    // Remove the repeated copies of the painted sun glow in sunset.png; only
+    // the analytic sun at rel=0 is drawn.
+    float spot = (1.0 - smoothstep(.030, .075, abs(u - .495))) * (1.0 - smoothstep(.085, .16, y));
+    if (lod < .3 && spot > .001) {
+      float u2 = .070 + .860*mirroredTile(t + .11);
+      eve = mix(eve, textureLod(evening, vec2(u2, y), lod).rgb, spot);
+    }
+    eve = mix(eve, vec3(.026,.044,.161), smoothstep(.72,.94,lat*2.17));
+    eve *= mix(vec3(.44,.55,.79), vec3(1.05), exp(-1.20*rel*rel));
+    // Dawn: desaturate, cool the shadows and lift the blacks into pastel.
+    float lum = dot(eve, vec3(.299,.587,.114));
+    vec3 pastel = mix(vec3(.24,.34,.64), vec3(.95,.74,.82), smoothstep(.03,.55,lum));
+    pastel = mix(vec3(lum), pastel, .60);
+    pastel = pastel*vec3(.88,.95,1.10) + vec3(.012,.017,.038);
+    eve = mix(eve, pastel, isDawn);
+    vec3 sd3 = sunVector();
+    float sunAz = atan(sd3.z, sd3.x);
+    float sunLat = asin(clamp(sd3.y, -1.0, 1.0));
+    float radius = length(vec2(rel, lat - sunLat));
+    vec3 glowCol = mix(vec3(1.,.60,.21), vec3(1.0,.78,.72), isDawn);
+    if (lod < .3) {
+      float cover = paintedCoverAt(sunAz, sunLat, .25);
+      float trans = 1.0 - clamp(cover*1.2, 0.0, 1.0);
+      eve += glowCol * (.20*exp(-4.2*radius) + .55*exp(-22.*radius)) * mix(.22,1.0,trans);
+      vec3 discCol = mix(vec3(1.45,1.22,.95), vec3(1.35,1.28,1.22), isDawn);
+      eve += discCol * 2.0 * (1.0 - smoothstep(.0046,.0062,radius)) * smoothstep(.16,.80,trans);
+      eve += glowCol * exp(-radius*30.) * .45 * mix(.10,1.0,trans);
+      float toward = paintedCoverAt(az + (sunAz-az)*.026, lat + (sunLat-lat)*.026, .3);
+      float rim = clamp(paintedCoverAt(az,lat,lod) - toward, 0.0, 1.0);
+      eve += mix(vec3(1.6,1.3,.95), vec3(1.25,1.2,1.18), isDawn) * rim * (.3 + 2.0*exp(-radius*1.7));
+    } else {
+      eve += glowCol * .20 * exp(-4.2*radius);
+    }
+    return eve;
+  }
+  // Crescent/gibbous moon disc using the real illuminated fraction. The dark
+  // limb keeps a faint earthshine so even a new moon stays readable.
+  vec3 addMoonDisc(vec3 col, vec3 n, float lod, float trans) {
+    if (lod >= .25) return col;
+    vec3 mdir = normalize(moonDir);
+    vec3 upv = abs(mdir.y) > .985 ? vec3(1.,0.,0.) : vec3(0.,1.,0.);
+    vec3 mx = normalize(cross(upv, mdir));
+    vec3 my = cross(mdir, mx);
+    float R = .0072;
+    vec2 p = vec2(dot(n, mx), dot(n, my)) / R;
+    float r = length(p);
+    float mask = 1.0 - smoothstep(.94, 1.02, r);
+    if (mask <= .001) return col;
+    float zc = sqrt(max(0., 1.0 - r*r));
+    vec3 sdir = sunVector();
+    vec3 tSun = sdir - mdir*dot(sdir, mdir);
+    vec2 L2 = vec2(dot(tSun, mx), dot(tSun, my));
+    float ll = length(L2);
+    L2 = ll > 1e-4 ? L2/ll : vec2(1., 0.);
+    float illumF = clamp(moonPhase, .085, 1.0);
+    float lit = max(0., dot(p, L2) + zc*(2.0*illumF - 1.0));
+    lit = smoothstep(0., .035, lit);
+    vec3 discCol = vec3(1.0,.965,.90) * (lit*1.7 + .028);
+    return col + discCol * mask * smoothstep(.16, .62, trans);
+  }
+  // Full night layer: gradient + stars, moon disc + double halo, then
+  // moonlit clouds (cool bodies with a rim toward the moon) on top.
+  vec3 nightSky(vec3 n, float az, float lat, float lod) {
+    vec3 mdir = normalize(moonDir);
+    float mAz = atan(mdir.z, mdir.x);
+    float mLat = asin(clamp(mdir.y, -1., 1.));
+    float ang = acos(clamp(dot(n, mdir), -1., 1.));
+    float trans = 1.0;
+    if (lod < .25) {
+      float coverM = useClouds > .5 ? volumeCover(mAz, mLat, .25) : paintedCoverAt(mAz, mLat, .25);
+      trans = 1.0 - clamp(coverM*1.25, 0., 1.);
+    }
+    vec3 col = nightSkyBase(n, az, lod);
+    float haloMul = lod < .25 ? 1.0 : .30;
+    col += vec3(.56,.68,.96)*(exp(-ang*86.)*.50 + exp(-ang*24.)*.135 + exp(-ang*7.)*.034) * mix(.05, 1.0, trans) * haloMul;
+    col = addMoonDisc(col, n, lod, trans);
+    if (useClouds > .5) {
+      float ts = elapsed*.00190, tf = elapsed*.0049;
+      float warp = .00079*sin(lat*32.+elapsed*.15+az*15.);
+      vec4 s1 = fetchCloud(.5+(az+ts*(.88+.55*lat)+warp)*.15915494, max(0.,lat)*1.30, lod);
+      vec4 s2 = fetchCloud(.5+(az+tf*(.9+1.1*lat)+.37+1.4*warp)*.15915494, max(0.,lat)*1.75+.05, lod+.12);
+      float cover = s2.b + s1.b*(1.-s2.b);
+      if (cover > .002) {
+        float moonDot = pow(max(dot(n,mdir),0.), 1.5);
+        vec3 body = mix(vec3(.0035,.0060,.0140), vec3(.026,.038,.066), s1.r);
+        body += vec3(.030,.044,.072)*moonDot*(.3+.7*s1.r);
+        body += vec3(.36,.47,.72)*(s1.g*.5 + s2.g*.32)*(.15+.85*moonDot)*(.35+.65*clamp(moonPhase,.085,1.));
+        col = mix(col, body, cover*(lod < .25 ? 1.0 : .25));
+      }
+    } else {
+      PaintedClouds cl = paintedClouds(az, lat, lod);
+      float a = pcCover(cl);
+      if (a > .002) {
+        float lumC = dot(mix(cl.far.rgb, cl.near.rgb, cl.near.a), vec3(.299,.587,.114));
+        float shape = smoothstep(.26,.90,lumC);
+        float moonDot = pow(max(dot(n,mdir),0.), 1.5);
+        vec3 body = mix(vec3(.0030,.0052,.0125), vec3(.018,.026,.046), shape);
+        body += vec3(.028,.040,.066)*moonDot*(.22+.78*shape);
+        if (lod < .3) {
+          float dAz = atan(sin(mAz - az), cos(mAz - az));
+          float dLat = mLat - lat;
+          float aToward = paintedCoverAt(az + dAz*.026, lat + dLat*.026, lod);
+          float rim = clamp(a - aToward, 0., 1.);
+          body += vec3(.46,.58,.86)*rim*(.55 + 2.2*moonDot)*(.35 + .65*clamp(moonPhase,.085,1.));
+        }
+        col = mix(col, body, a*(lod < .25 ? 1.0 : .25));
+      }
+    }
+    return col;
+  }
+  // One pixel shows one sky layer (plus a narrow soft edge at the moving
+  // reveal line), so no double sun or double cloud print can appear.
+  vec3 sampleSky(vec3 ray, float lod) {
+    vec3 n = normalize(ray);
+    float lat = asin(clamp(n.y, -1., 1.));
+    float az = atan(n.z, n.x);
+    float pUp = 1.0 - smoothstep(.0349, .1760, sunHeight);
+    float pDown = 1.0 - smoothstep(-.1390, -.0349, sunHeight);
+    float wobble = .070*sin(az*6.0+1.3) + .045*sin(az*13.0-.7) + .030*sin(az*23.0+2.1);
+    float band = .085;
+    float eveEdge = mix(-.40, 2.30, pow(pUp, 1.20));
+    float nightEdge = mix(2.30, -.34, pow(pDown, 1.00));
+    float eveMask = 1.0 - smoothstep(eveEdge - band, eveEdge + band, lat + wobble);
+    float nightMask = smoothstep(nightEdge - band, nightEdge + band, lat + wobble);
+    float isDawn = step(dusk + 1e-4, dawn);
+    vec3 col = vec3(0.0);
+    if (nightMask >= .999) {
+      col = nightSky(n, az, lat, lod);
+    } else {
+      vec3 base = vec3(0.0);
+      if (useClouds > .5) {
+        base = summerClouds(n, az, lat, lod, 0.0);
+        if (eveMask > .002) base = mix(base, summerClouds(n, az, lat, lod, 1.0 + isDawn), eveMask);
+      } else if (eveMask <= .002) {
+        base = paintedDay(n, az, lat, lod, paintedClouds(az, lat, lod));
+      } else if (eveMask >= .998) {
+        base = paintedEvening(n, az, lat, lod, isDawn);
+      } else {
+        vec3 dayCol = paintedDay(n, az, lat, lod, paintedClouds(az, lat, lod));
+        vec3 eveCol = paintedEvening(n, az, lat, lod, isDawn);
+        base = mix(dayCol, eveCol, eveMask);
+      }
+      col = nightMask > .002 ? mix(base, nightSky(n, az, lat, lod), nightMask) : base;
+    }
+    return col;
   }
 `
 const skyVertex = /* glsl */ `
@@ -336,6 +525,16 @@ const waterFragment = /* glsl */ `
     sea*=.94+dot(slopes,solar)*1.38+peak*.33*nearWater+.32*s0.b;
     sea+=vec3(.0,.15,.124)*smoothstep(.085,.36,peak)*nearWater;
     sea=mix(sea,vec3(.008,.59,.475),.46*smoothstep(.16,.465,peak)*nearWater);
+    // Night: the water body drops its daytime turquoise for deep navy; only
+    // a faint density pattern of the shoals survives.
+    float seaLum=dot(sea,vec3(.25,.6,.15));
+    vec3 nightSea=mix(vec3(.0009,.0028,.0105),vec3(.0045,.0115,.0320),smoothstep(.03,.42,seaLum));
+    nightSea*=.82+.30*s0.b;
+    sea=mix(sea,nightSea,night);
+    // Dawn: the bay reflects the cool pastel sky, slightly desaturated.
+    float dawnLum=dot(sea,vec3(.25,.6,.15));
+    vec3 dawnSea=mix(vec3(dawnLum),sea,.72)*vec3(.91,.97,1.06);
+    sea=mix(sea,dawnSea,dawn);
 
     float haze=smoothstep(330.,1620.,dist);
     vec2 reflectedSlope=slopes*mix(.53,.165,far)*mix(1.,.66,glass);
@@ -349,9 +548,10 @@ const waterFragment = /* glsl */ `
     float cloudStrength=mix(.12,.14,far)*white*smoothstep(.0,.068,v.y);
     sea=mix(sea,sea*vec3(.32,.19,.34)+vec3(.034,.026,.059),dusk);
     fresnel=mix(fresnel,.44+.18*grazing+.16*glass,dusk);
+    fresnel+=.09*night;
     cloudStrength *= 1.-.63*dusk;
     vec3 color=mix(sea,sky*vec3(.76,.914,.995),min(.94,fresnel+cloudStrength));
-    color=mix(color,mix(vec3(.139,.433,.797),vec3(.59,.28,.31),dusk),.65*haze);
+    color=mix(color,mix(mix(vec3(.139,.433,.797),vec3(.59,.28,.31),dusk),vec3(.010,.020,.046),night),.65*haze);
     vec4 bubbles=texture2D(reef,(p+coarse*1.85+t*vec2(.19,-.30))/16.);
     vec3 contact=pierWater(p,s1.b,bubbles.a);
     color*=1.-.43*contact.x-.35*contact.z;
@@ -366,7 +566,7 @@ const waterFragment = /* glsl */ `
       float rim=min(min(proj.x,proj.y),min(1.-proj.x,1.-proj.y));
       float amount=(.65+.182*glass)*smoothstep(.0,.028,rim)*(.63+.37*smoothstep(.006,.079,v.y));
       occlusion=obj.a*amount;
-      color=color*(1.-occlusion)+amount*obj.rgb*vec3(.82,.95,.998);
+      color=color*(1.-occlusion)+amount*obj.rgb*mix(vec3(.82,.95,.998),vec3(1.0,.98,.92),night);
     }
 
     // Resolve reflected sunlight on the same travelling wave field as the normal.
@@ -390,7 +590,7 @@ const waterFragment = /* glsl */ `
     float glints=path*(.10+.17*far+ribbons*2.1+streaks*(.28+.81*far));
     glints+=dusk*exp(-abs(az)*32.)*path*(.48+ribbons*2.2);
     glints+=.065*crestLight*reach*facing*(1.-far);
-    glints*=smoothstep(.0,.11,wind)*(1.-smoothstep(530.,1290.,dist));
+    glints*=(1.-night)*smoothstep(.0,.11,wind)*(1.-smoothstep(530.,1290.,dist));
     // Filmic shoulder keeps the eye-level glimmer translucent even on a tall wave.
     float closeGlare=(1.-smoothstep(3.,48.,dist))*(1.-dusk);
     float energy=glints*(1.-occlusion*.89);
@@ -398,7 +598,26 @@ const waterFragment = /* glsl */ `
     float glimmer=1.-exp(-energy*exposure);
     vec3 sunlight=mix(vec3(1.055,1.048,1.01),vec3(.87,1.,1.),closeGlare);
     color=mix(mix(color,sunlight,glimmer*mix(.98,.81,closeGlare)),
-              color+vec3(1.55,.658,.227)*energy,dusk);
+              color+vec3(1.55,.658,.227)*energy,dusk*(1.-night));
+
+    // Moon path: a broken silver ribbon from the horizon into the foreground,
+    // driven by the same wave-slope field as the sun glints. The reflected sky
+    // already carries the soft halo; no moon disc is drawn in the water.
+    vec2 moonAzVec=moonDir.xz/max(length(moonDir.xz),1e-4);
+    float moonSin=clamp(moonDir.y,.02,.6);
+    float moonFacing=max(dot(fwd,moonAzVec),0.);
+    float moonAz=dot(side,moonAzVec);
+    float moonFan=exp(-moonAz*moonAz*210.)*smoothstep(.68,.99,moonFacing);
+    float moonReach=exp(-pow(abs(v.y-moonSin)*3.4,1.7))*smoothstep(.0015,.035,v.y);
+    float moonSkew=dot(slope,side)+.275*moonAz;
+    float moonAlign=exp(-moonSkew*moonSkew*240.);
+    float moonRib=crestLight*crestLight*(.34+1.55*moonAlign)*(.037/(width+.009));
+    float moonPath=moonFan*moonReach*mix(1.,.42,glass);
+    float moonEnergy=moonPath*(.055+.12*far+moonRib*2.9+streaks*(.20+.62*far));
+    moonEnergy*=smoothstep(.0,.11,wind)*(1.-smoothstep(760.,1500.,dist));
+    float moonGlitter=1.-exp(-moonEnergy*mix(.8,1.,far));
+    color=mix(color,vec3(.76,.85,1.0),clamp(moonGlitter*night*.92,0.,1.));
+    color+=vec3(.030,.040,.062)*night*moonFan*moonReach*(.4+.6*s0.b);
     float wash=depth-.57*sin(t*1.48+4.4*phase)-.74*s0.b+.6*s1.b;
     float foam=(1.-smoothstep(.05,1.39,abs(wash-.2)))*(.56+.79*bubbles.a);
     foam+=exp(-3.*abs(wash-2.-.61*phase))*(.22+.78*bubbles.a);
@@ -409,13 +628,12 @@ const waterFragment = /* glsl */ `
     foam+=exp(-12.*abs(reefSurge))*(bubbles.a+.46+1.24*s0.b);
     color+=vec3(.034,.14,.095)*smoothstep(.13,.4,peak)*nearWater*(1.-dusk);
     foam+=crest*(.16+.65*bubbles.a)*nearWater*wind;
-    color=mix(color,mix(vec3(.95,1.06,1.13),vec3(.44,.30,.42),dusk),clamp(foam+contact.y+.3*rings,0.,1.));
+    color=mix(color,mix(mix(vec3(.95,1.06,1.13),vec3(.44,.30,.42),dusk),vec3(.05,.075,.12),night),clamp(foam+contact.y+.3*rings,0.,1.));
     color=mix(color,horizonTint,.957*smoothstep(690.,1580.,dist));
-    color=mix(color,mix(vec3(.535,.792,1.),vec3(.82,.285,.189),dusk),smoothstep(2400.,8200.,dist));
-    vec3 seaMist=mix(vec3(.137,.431,.76),vec3(.593,.289,.308),dusk);
+    color=mix(color,mix(mix(vec3(.535,.792,1.),vec3(.82,.285,.189),dusk),vec3(.006,.013,.032),night),smoothstep(2400.,8200.,dist));
+    vec3 seaMist=mix(mix(vec3(.137,.431,.76),vec3(.593,.289,.308),dusk),vec3(.009,.018,.042),night);
     color=mix(color,seaMist,.41*(1.-smoothstep(.0,.055,v.y)));
     if(dist>3800.)color=mix(color,sampleSky(vec3(fwd.x,.002,fwd.y),1.6),smoothstep(3800.,7500.,dist));
-    color=mix(color, color*vec3(.30,.38,.58) + vec3(.004,.010,.022), night);
     gl_FragColor=vec4(max(color,vec3(0.)),1.);
     #include <colorspace_fragment>
   }

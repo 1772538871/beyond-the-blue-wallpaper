@@ -103,26 +103,50 @@ export const cloudShader=/*glsl*/`
     }
     return center;
   }
-  vec3 summerClouds(vec3 n,float az,float lat,float lod){
-    float t=elapsed*.00032;
-    float a=az+t*(.8+1.6*lat)+.00079*sin(lat*32.+elapsed*.15+az*15.);
+  // Two drifting cumulus decks: the high deck moves ~6 deg/min, the lower
+  // near deck ~17 deg/min (2.7x), giving visible parallax without new assets.
+  float volumeCover(float az,float lat,float lod){
+    float ts=elapsed*.00190, tf=elapsed*.0049;
+    float warp=.00079*sin(lat*32.+elapsed*.15+az*15.);
+    vec4 far=fetchCloud(.5+(az+ts*(.88+.55*lat)+warp)*.15915494,max(0.,lat)*1.30,lod);
+    vec4 near=fetchCloud(.5+(az+tf*(.9+1.1*lat)+.37+1.4*warp)*.15915494,max(0.,lat)*1.75+.05,lod+.12);
+    return 1.-(1.-near.b)*(1.-far.b);
+  }
+  vec3 summerClouds(vec3 n,float az,float lat,float lod,float tone){
+    float isDusk=step(.5,tone)*step(tone,1.5);
+    float isDawn=step(1.5,tone);
+    float ts=elapsed*.00190, tf=elapsed*.0049;
+    float warp=.00079*sin(lat*32.+elapsed*.15+az*15.);
+    float a=az+ts*(.88+.55*lat)+warp;
     float h=max(0.,lat)+.00067*sin(a*39.+elapsed*.11+lat*45.);
-    vec4 sky=fetchCloud(.5+a*.15915494,h*1.27323954,lod);
-    vec4 base=fetchCloud(.34+a*.4774648+t*.3,(h+.005)*4.86,lod+.24);
-    float facing=dot(solar,n.xz);
+    vec4 sky=fetchCloud(.5+a*.15915494,h*1.30,lod);
+    vec4 near=fetchCloud(.5+(az+tf*(.9+1.1*lat)+.37+1.4*warp)*.15915494,h*1.75+.05,lod+.12);
+    vec4 base=fetchCloud(.34+az*.4774648+tf*.40,(h+.005)*4.86*.9,lod+.24);
+    float cosSun=sqrt(max(0.,1.-sunHeight*sunHeight));
+    vec3 sunDir=normalize(vec3(solar.x*cosSun,sunHeight,solar.y*cosSun));
     float depth=exp(-h*5.8);
     float horizon=exp(-h*20.);
-    float glow=pow(max(0.,dot(n,normalize(vec3(solar.x,.41,solar.y)))),9.);
+    float glow=pow(max(0.,dot(n,normalize(vec3(solar.x,max(sunHeight,.12),solar.y)))),9.);
     vec3 blue=mix(vec3(.006,.165,.73),vec3(.056,.475,1.),depth);
     blue+=vec3(.325,.22,.025)*horizon+vec3(.078,.119,.087)*glow;
     blue=mix(blue,vec3(.005,.041,.202),smoothstep(.45,1.50,h));
-    float sunDist=length(n-normalize(vec3(solar.x,.072,solar.y)));
+    float sunDist=length(n-sunDir);
     float halo=exp(-sunDist*2.);
+    float sunAz=atan(sunDir.z,sunDir.x);
+    float sunLat=asin(clamp(sunDir.y,-1.,1.));
+    float sunCover=volumeCover(sunAz,sunLat,.3);
+    float trans=1.-clamp(sunCover*1.2,0.,1.);
     vec3 twilight=mix(vec3(.045,.054,.208),vec3(.55,.185,.198),exp(-h*4.));
-    twilight+=vec3(1.,.38,.12)*halo*exp(-h*4.);
-    blue=mix(blue,twilight,dusk);
-    vec3 lit=mix(vec3(1.09,1.072,1.048),vec3(.71,.34,.325)+vec3(1.2,.41,.04)*halo,dusk);
-    vec3 shade=mix(vec3(.149,.34,.677)+depth*vec3(.088,.12,.12),vec3(.092,.086,.22)+vec3(.31,.081,.04)*halo,dusk);
+    twilight+=vec3(1.,.38,.12)*halo*exp(-h*4.)*mix(.25,1.,trans);
+    blue=mix(blue,twilight,isDusk);
+    vec3 dawnSky=mix(vec3(.10,.17,.42),vec3(.52,.60,.84),exp(-h*3.2));
+    dawnSky+=vec3(.95,.62,.62)*halo*exp(-h*3.2)*.8*mix(.25,1.,trans);
+    dawnSky=mix(dawnSky,vec3(.045,.085,.24),smoothstep(.45,1.5,h));
+    blue=mix(blue,dawnSky,isDawn);
+    vec3 lit=mix(vec3(1.09,1.072,1.048),vec3(.71,.34,.325)+vec3(1.2,.41,.04)*halo,isDusk);
+    vec3 shade=mix(vec3(.149,.34,.677)+depth*vec3(.088,.12,.12),vec3(.092,.086,.22)+vec3(.31,.081,.04)*halo,isDusk);
+    lit=mix(lit,vec3(.98,.88,.88)+vec3(.45,.32,.30)*halo,isDawn);
+    shade=mix(shade,vec3(.25,.33,.56)+depth*vec3(.10,.12,.16)+vec3(.20,.16,.20)*halo,isDawn);
     float wisps=sky.a*.145*smoothstep(.02,.29,h)*(1.-smoothstep(.61,.785,h));
     blue=mix(blue,lit,wisps);
     vec3 banks=shade*base.b+(lit-shade)*base.r;
@@ -132,8 +156,20 @@ export const cloudShader=/*glsl*/`
     cumulus+=vec3(.245,.24,.21)*sky.g*(.55+.36*glow);
     float presence=smoothstep(.02,.098,h);
     blue=blue*(1.-sky.b*presence)+cumulus*presence;
-    blue+=dusk*vec3(1.4,.92,.29)*(exp(-sunDist*19.)+.18*halo);
-    if(lod<.1)blue+=dusk*vec3(1.,1.46,1.45)*(1.-smoothstep(.012,.014,sunDist));
+    vec3 cumulusN=shade*near.b+(lit-shade)*smoothstep(.122,.857,near.r/max(.001,near.b))*near.b;
+    cumulusN+=vec3(.245,.24,.21)*near.g*(.55+.36*glow);
+    blue=mix(blue,cumulusN,clamp(near.b*.92,0.,1.));
+    blue+=isDusk*vec3(1.4,.92,.29)*(exp(-sunDist*19.)+.18*halo)*mix(.22,1.,trans);
+    blue+=isDawn*vec3(.95,.55,.55)*halo*exp(-h*4.)*.55*mix(.25,1.,trans);
+    if(lod<.1){
+      float disc=1.-smoothstep(.0046,.0062,sunDist);
+      blue+=isDusk*vec3(1.,1.46,1.45)*disc*1.7*mix(.15,1.,trans);
+      blue+=isDawn*vec3(1.25,1.2,1.25)*disc*1.4*mix(.15,1.,trans);
+      float here=1.-(1.-near.b)*(1.-sky.b);
+      float toward=volumeCover(az+(sunAz-az)*.035,lat+(sunLat-lat)*.035,.3);
+      float rim=max(0.,here-toward);
+      blue+=vec3(1.3,1.15,.95)*rim*(.4+2.2*halo);
+    }
     return blue;
   }
 `

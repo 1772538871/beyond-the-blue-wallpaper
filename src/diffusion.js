@@ -26,7 +26,7 @@ export function diffusionBuffer(source) {
   const plane=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material)
   plane.frustumCulled=false
   return {
-    uniforms:{radiance:{value:target.texture},sunset:{value:0},travelTime:{value:0}},
+    uniforms:{radiance:{value:target.texture},sunset:{value:0},dawn:{value:0},night:{value:0},travelTime:{value:0}},
     draw(renderer,camera,res){
       target.setSize(Math.max(1,Math.ceil(res.x*.25)),Math.max(1,Math.ceil(res.y*.25)))
       material.uniforms.dx.value.set(1.48/res.x,1.48/res.y)
@@ -38,7 +38,7 @@ export function diffusionBuffer(source) {
 
 export const coastalLight=/* glsl */`
   uniform sampler2D radiance;
-  uniform float sunset,travelTime;
+  uniform float sunset,dawn,night,travelTime;
   vec3 softSun(vec3 rgb,float radius) {
     vec3 col=max(rgb,vec3(0.));
     float raw=texture2D(depthMap,vUv).r;
@@ -50,7 +50,8 @@ export const coastalLight=/* glsl */`
     float sea=opaque-land;
     float sky=1.-opaque;
     float atmosphere=1.-exp(-max(z-2.,0.)*.000985);
-    float blueAir=(.65-.35*sunset)*atmosphere*land;
+    // Night keeps the air term off the land so distant ranges read as silhouettes.
+    float blueAir=(.65-.35*sunset-.42*dawn)*(1.-night)*atmosphere*land;
     vec3 local=textureLod(radiance,vUv,.60).rgb*1.667;
     vec3 farLight=textureLod(radiance,vUv,2.53).rgb*1.667;
     float daylight=1.-sunset;
@@ -68,15 +69,15 @@ export const coastalLight=/* glsl */`
     col*=1.-.165*land*smoothstep(.28,.96,cloud)*smoothstep(7.,35.,z);
     // Cool shadows and warm high values share the reflected color of the bay.
     float shade=exp(-max(L,0.)*4.);
-    col+=land*shade*mix(vec3(.010,.022,.041),vec3(.015,.010,.032),sunset);
+    col+=land*shade*mix(vec3(.010,.022,.041),vec3(.015,.010,.032),sunset)*(1.-.88*night);
     col+=land*mix(vec3(.005,.022,.033),vec3(.018,.01,.008),sunset)*
-         (1.-smoothstep(0.,20.,world.y))*(.48+shade);
+         (1.-smoothstep(0.,20.,world.y))*(.48+shade)*(1.-.9*night);
     col=mix(col,local,.049*land+.017*sky);
-    vec3 air=mix(vec3(.353,.622,.91),vec3(.589,.325,.457),sunset);
+    vec3 air=mix(mix(vec3(.353,.622,.91),vec3(.589,.325,.457),sunset),vec3(.006,.011,.024),night);
     col=mix(col,air,blueAir*.88);
     float nearSun=max(0.,dot(local,vec3(.33,.52,.15))-.31);
     float wideSun=smoothstep(.22,.90,dot(farLight,vec3(.33,.52,.15)));
-    col+=vec3(1.04,1.,.94)*(local*nearSun*.19+farLight*wideSun*.107)*(.36+.64*land+.27*sky);
+    col+=vec3(1.04,1.,.94)*(local*nearSun*.19+farLight*wideSun*.107)*(.36+.64*land+.27*sky)*(1.+.55*night);
     col+=farLight*(.038+.017*daylight)*land*shade;
     col*=mix(vec3(1.042,1.018,.994),vec3(1.),1.-land);
     float gray=dot(col,vec3(.235,.62,.145));
