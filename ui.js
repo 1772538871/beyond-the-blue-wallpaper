@@ -217,9 +217,34 @@ function clearMusic() {
 }
 
 window.addEventListener("journeychange", event => { update(event.detail); saveSettings(); });
+// Selects, checkboxes and file pickers release focus as soon as they change, so
+// the global shortcuts (F/T/C/G/H/Space...) keep working afterwards. Range
+// inputs must keep keyboard focus for arrow-key tuning, so they blur only
+// after a pointer interaction finishes.
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (el instanceof Element && el.matches('select, input[type="checkbox"], input[type="file"]')) el.blur();
+}, true);
+function blurAfterPointer(el) {
+  if (!el) return;
+  let dragging = false;
+  el.addEventListener("pointerdown", () => { dragging = true; });
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (document.activeElement === el) el.blur();
+  };
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+  el.addEventListener("change", release);
+}
+blurAfterPointer(get("wind"));
+blurAfterPointer(timeHour);
+blurAfterPointer(get("volume-input"));
 timeMode?.addEventListener("change", () => { window.journey?.setTimePreset(timeMode.value); timeMode.blur(); });
 timeHour?.addEventListener("input", () => window.journey?.setManualHour(Number(timeHour.value) / 60));
-timeHour?.addEventListener("change", () => timeHour.blur());
 clockToggle?.addEventListener("change", () => { clockVisible = clockToggle.checked; applyClockVisible(); clockToggle.blur(); try { localStorage.setItem(CLOCK_KEY, clockVisible ? "1" : "0"); } catch {} });
 function clearBoarding(){get("boarding")?.remove()}
 window.addEventListener("journeyready",clearBoarding)
@@ -252,19 +277,20 @@ auto.addEventListener("click", () => {
   const journey = window.journey;
   if (journey) journey.setAuto(!journey.getState().auto);
 });
-speed.addEventListener("change", () => window.journey?.setSpeed(Number(speed.value)));
+speed.addEventListener("change", () => { window.journey?.setSpeed(Number(speed.value)); speed.blur(); });
 get('sky').addEventListener('change',e=>{window.journey?.setSky(e.target.value);e.target.blur()});
 const grassPicker=get('grass')
 grassPicker.value=String(window.journey?.getGrass?.()??3)
 window.addEventListener('journeyready',()=>{grassPicker.value=String(window.journey.getGrass())})
 grassPicker.addEventListener('change',()=>{window.journey?.setGrass(+grassPicker.value);grassPicker.blur()})
-quality.addEventListener("change", () => window.journey?.setQuality(quality.value));
+quality.addEventListener("change", () => { window.journey?.setQuality(quality.value); quality.blur(); });
 view.addEventListener("change", () => chooseView(view.value));
-get("ambient").addEventListener("change", event => audio.setAmbient(event.target.checked));
+get("ambient").addEventListener("change", event => { audio.setAmbient(event.target.checked); event.target.blur(); });
 get("volume-input").addEventListener("input", event => audio.setVolume(Number(event.target.value) / 100));
 get("clear-music").addEventListener("click", clearMusic);
 music.addEventListener("change", async () => {
   const file = music.files[0];
+  music.blur();
   if (!file) return;
   try {
     await audio.setMusic(file);

@@ -114,7 +114,10 @@ export function createFlight(canvas, camera, terrainHeight, getTrainS = () => In
     active = true
     release()
     pad.show(true)
-    if (document.activeElement?.id === 'view') document.activeElement.blur()
+    // Any lingering form focus would swallow flight keys (WASD/QE) and the
+    // global shortcuts (F, digits, Y). Release it defensively on entry.
+    const focused = document.activeElement
+    if (focused && focused !== document.body && focused.matches?.('input, select, textarea, button, [contenteditable]')) focused.blur()
     contain()
     align()
   }
@@ -200,9 +203,16 @@ export function createFlight(canvas, camera, terrainHeight, getTrainS = () => In
 
   window.addEventListener('blur', release)
   document.addEventListener('visibilitychange', release)
+  const textualField = target => {
+    if (!(target instanceof Element)) return false
+    if (target.closest('textarea, [contenteditable]')) return true
+    return target.matches('input') && !['checkbox', 'radio', 'range', 'button', 'file', 'submit', 'reset'].includes(target.type)
+  }
   window.addEventListener('keydown', event => {
     if (!active || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || !keys.has(event.code)) return
-    if (event.target.closest?.('input,textarea,select,[contenteditable]')) return
+    // Sliders/checkboxes/selects keep their native keys (arrows, Space) but do
+    // not swallow WASD/QE once focus lands on them mid-flight.
+    if (textualField(event.target)) return
     if (!event.code.startsWith('Shift')) event.preventDefault()
     held.add(event.code)
   })
