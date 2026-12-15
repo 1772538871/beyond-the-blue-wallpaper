@@ -135,8 +135,8 @@ export function createFlight(canvas, camera, terrainHeight, getTrainS = () => In
       p.set(160,14,103)
       camera.lookAt(195,11,92)
     } else if(place==='pirate'){
-      p.set(162,5.2,133.5)
-      camera.lookAt(175.5,9.4,102.5)
+      p.set(153.0,5.3,96.0)
+      camera.lookAt(176.5,6.9,108.4)
     } else if(place==='port'){
       p.set(-958,13,-43)
       camera.lookAt(-911,6,14)

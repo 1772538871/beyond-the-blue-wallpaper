@@ -321,7 +321,16 @@ window.addEventListener("keydown", event => {
   const target = event.target instanceof Element ? event.target : null;
   const textual = target && (target.closest("textarea, [contenteditable]") ||
     (target.matches("input") && !["checkbox", "radio", "range", "button", "file", "submit", "reset"].includes(target.type)));
-  if (textual || (target && target.closest("select"))) return;
+  if (textual) return;
+  const select = target && target.closest("select");
+  if (select) {
+    // Native select keys stay native; anything else (F/T/C/G/H/P/[ ]/Y/…) passes through,
+    // so a select left focused after Esc-cancel or Tab never swallows global shortcuts.
+    const nativeSelectKey = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Escape", "Space", "Tab"].includes(event.code);
+    if (nativeSelectKey) return;
+    const ch = event.key.length === 1 ? event.key.toLowerCase() : "";
+    if (ch && Array.from(select.options).some(o => (o.textContent || "").trim().toLowerCase().startsWith(ch))) return;
+  }
   const nativeKey = target && target.matches("input") && (
     (target.type === "checkbox" && (event.code === "Space" || event.key === "Enter")) ||
     (target.type === "range" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.code))
