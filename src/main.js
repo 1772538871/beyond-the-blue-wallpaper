@@ -13,7 +13,7 @@ import { createLandscape } from './landscape.js'
 import { createTrain } from './train.js'
 import { createAtmosphere } from './atmosphere.js'
 import { buildScenery } from './scenery.js'
-import { skyState, DEFAULT_LATITUDE, DEFAULT_LONGITUDE } from './skyclock.js'
+import { skyState, periodHour, DEFAULT_LATITUDE, DEFAULT_LONGITUDE } from './skyclock.js'
 
 import { createGulls } from './gulls.js'
 import { createShoal } from './shoal.js'
@@ -31,13 +31,15 @@ const state = {
   dusk: query.get("dusk")==='1'?1:0,
   wind: query.has('wind') ? THREE.MathUtils.clamp(+query.get('wind')||0,0,1.55):.82,
   paused: fixedFrame || reducedMotion,
-  auto: !fixedFrame && !reducedMotion,
+  auto: !fixedFrame && !reducedMotion && query.get('auto') !== '0',
   quality: ['low', 'medium', 'high'].includes(query.get('quality')) ? query.get('quality') : 'medium',
   wallpaper: query.get('wallpaper') === '1',
   timeMode: ['live','cycle','manual'].includes(query.get('time')) ? query.get('time') : (query.has('hour') ? 'manual' : 'live'),
   manualHour: query.has('hour') ? Math.min(24, Math.max(0, +query.get('hour') || 0)) : 12,
   latitude: query.has('lat') ? (+query.get('lat') || DEFAULT_LATITUDE) : DEFAULT_LATITUDE,
   longitude: query.has('lon') ? (+query.get('lon') || DEFAULT_LONGITUDE) : DEFAULT_LONGITUDE,
+  period: ['dawn','day','dusk','night'].includes(query.get('period')) ? query.get('period') : (query.has('hour') ? 'custom' : ''),
+  currentPeriod: '',
 }
 
 let lightMix=state.dusk
@@ -62,6 +64,14 @@ function syncSky(nowMs, force=false){
   if(!force && nowMs-skyStamp<250) return
   skyStamp=nowMs
   skyNow=skyState(skyDate(nowMs), state.latitude, state.longitude)
+  const period = skyNow.night > .5 ? 'night' : skyNow.twilight > .5 ? (skyNow.rising ? 'dawn' : 'dusk') : 'day'
+  if (period !== state.currentPeriod) { state.currentPeriod = period; publish() }
+  const duskFlag = period === 'dusk' ? 1 : 0
+  if (state.dusk !== duskFlag) state.dusk = duskFlag
+}
+if (state.period && state.period !== 'custom') {
+  state.timeMode = 'manual'
+  state.manualHour = periodHour(new Date(), state.latitude, state.longitude, state.period)
 }
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0xaed5ef)
@@ -92,7 +102,7 @@ const sunOffset = new THREE.Vector3(-0.58, 0.87, 0.53).normalize().multiplyScala
 const tintDay=new THREE.Color(0xfff3de),tintEvening=new THREE.Color(0xff9950)
 const mistDay=new THREE.Color(0x83c1eb),mistEvening=new THREE.Color(0x996f99)
 const daylight = new THREE.Color(0xe1f2ff), twilit = new THREE.Color(0x9fb4ff)
-const nightLight = new THREE.Color(0x8fa8d8), nightFogColor = new THREE.Color(0x0b1626), moonTint = new THREE.Color(0xa9c2ff)
+const nightLight = new THREE.Color(0xa9bfe6), nightFogColor = new THREE.Color(0x182a44), moonTint = new THREE.Color(0xb9cdf5)
 const sunDirection = sunOffset.clone().normalize()
 scene.environment = reflectionSky(sunDirection)
 scene.environmentIntensity = 0.38
@@ -553,8 +563,9 @@ function draw(dt) {
   const duskParam = Math.max(lightMix, nightMix)
   const dayFactor = THREE.MathUtils.smoothstep(skyNow.sun.elevation, -2, 6)
   skyLight.color.copy(daylight).lerp(twilit, lightMix).lerp(nightLight, nightMix)
-  skyLight.intensity = (1.86 - .59 * lightMix) * (1 - .90 * nightMix)
-  scene.environmentIntensity = (.38 - .205 * lightMix) * (1 - .92 * nightMix)
+  skyLight.intensity = (1.86 - .59 * lightMix) * (1 - .62 * nightMix)
+  scene.environmentIntensity = (.38 - .205 * lightMix) * (1 - .70 * nightMix)
+  renderer.toneMappingExposure = 1.02 + nightMix * 0.18
   scene.fog.color.copy(mistDay).lerp(mistEvening, lightMix).lerp(nightFogColor, nightMix)
   if (skyNow.sun.elevation > -2) {
     sun.color.copy(tintDay).lerp(tintEvening, lightMix)
@@ -562,7 +573,7 @@ function draw(dt) {
     sunOffset.copy(sunDir).multiplyScalar(120)
   } else {
     sun.color.copy(moonTint)
-    sun.intensity = .42 * nightMix * THREE.MathUtils.smoothstep(skyNow.moon.elevation, -3, 8)
+    sun.intensity = .95 * nightMix * THREE.MathUtils.smoothstep(skyNow.moon.elevation, -3, 8)
     sunOffset.copy(moonDir).multiplyScalar(120)
   }
   if(['flight','free','harbor','islet','stroll'].includes(state.view)){
@@ -697,6 +708,13 @@ addEventListener('resize', resize)
 new ResizeObserver(resize).observe(canvas)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { skyStamp = -1; last = performance.now() } })
 
+function setTimePreset(value){
+  if(value==='live'||value==='cycle'){state.timeMode=value;state.period='';if(value==='cycle')skyCycleStart=performance.now()}
+  else if(['dawn','day','dusk','night'].includes(value)){state.timeMode='manual';state.period=value;state.manualHour=periodHour(new Date(),state.latitude,state.longitude,value)}
+  else if(value==='custom'||value==='manual'){state.timeMode='manual';state.period='custom'}
+  else return
+  skyStamp=-1;dirty=true;publish()
+}
 window.journey = {
   getGrass:()=>grassMode.value,
   setGrass(mode){
@@ -747,9 +765,10 @@ window.journey = {
   },
   setQuality,
   setSky(mode){state.sky=mode==="volume"?"volume":"painted";atmosphere.setSky(state.sky);dirty=true;publish()},
-  setDusk(value){state.dusk=value?1:0;state.timeMode='manual';state.manualHour=value?18.5:12;skyStamp=-1;dirty=true;publish()},
-  setTimeMode(mode){if(!['live','cycle','manual'].includes(mode))return;state.timeMode=mode;if(mode==='cycle')skyCycleStart=performance.now();skyStamp=-1;dirty=true;publish()},
-  setManualHour(h){if(!Number.isFinite(h))return;state.manualHour=Math.min(24,Math.max(0,h));state.timeMode='manual';skyStamp=-1;dirty=true;publish()},
+  setDusk(value){setTimePreset(value?'dusk':'day')},
+  setTimePreset,
+  setTimeMode(mode){if(!['live','cycle','manual'].includes(mode))return;state.timeMode=mode;state.period=mode==='manual'?'custom':'';if(mode==='cycle')skyCycleStart=performance.now();skyStamp=-1;dirty=true;publish()},
+  setManualHour(h){if(!Number.isFinite(h))return;state.manualHour=Math.min(24,Math.max(0,h));state.timeMode='manual';state.period='custom';skyStamp=-1;dirty=true;publish()},
   setWind(value){state.wind=THREE.MathUtils.clamp(value,0,1.55);dirty=true;publish()},
   warp(place){if(state.view==='flight'){flight.warp(place);dirty=true}},
   photo,

@@ -47,7 +47,7 @@ applyClockVisible();
 function saveSettings() {
   if (!window.journey) return;
   const s = window.journey.getState();
-  const data = { quality: s.quality, wind: s.wind, sky: s.sky, view: s.view, timeMode: s.timeMode, manualHour: s.manualHour, grass: window.journey.getGrass?.() };
+  const data = { quality: s.quality, wind: s.wind, sky: s.sky, view: s.view, timeMode: s.timeMode, period: s.period, manualHour: s.manualHour, grass: window.journey.getGrass?.() };
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(data)); } catch {}
 }
 let settingsRestored = false;
@@ -61,9 +61,11 @@ function restoreSettings() {
   if (data.quality && !query.has("quality")) j.setQuality(data.quality);
   if (typeof data.wind === "number" && !query.has("wind")) j.setWind(data.wind);
   if (data.sky && !query.has("sky")) j.setSky(data.sky);
-  if (data.timeMode && !query.has("time") && !query.has("hour")) {
-    if (typeof data.manualHour === "number") j.setManualHour(data.manualHour);
-    j.setTimeMode(data.timeMode);
+  if (data.timeMode && !query.has("time") && !query.has("hour") && !query.has("period")) {
+    if (data.timeMode === "manual") {
+      if (data.period && data.period !== "custom") j.setTimePreset(data.period);
+      else if (typeof data.manualHour === "number") j.setManualHour(data.manualHour);
+    } else j.setTimeMode(data.timeMode);
   }
   if (typeof data.grass === "number" && !query.has("grass")) j.setGrass(data.grass);
 }
@@ -141,9 +143,9 @@ function update(state) {
   get('twilight').title=state.dusk?'切换至盛夏 (T)':'切换至落日 (T)';
   get('twilight').setAttribute('aria-label',get('twilight').title);
   get('wind').value=String(Math.round(state.wind*100));
-  if (timeMode) timeMode.value = state.timeMode || 'live';
+  if (timeMode) timeMode.value = state.timeMode === 'manual' ? (state.period || 'custom') : (state.timeMode || 'live');
   if (timeHour) timeHour.value = String(Math.round((state.manualHour ?? 12) * 60));
-  if (timeHour && timeHour.parentElement) timeHour.parentElement.classList.toggle('visible', state.timeMode === 'manual');
+  if (timeHour && timeHour.parentElement) timeHour.parentElement.classList.toggle('visible', state.timeMode === 'manual' && (state.period || 'custom') === 'custom');
   audio.setMotion(state);
   if(state.view==='stroll')updateIcon(pause,state.paused?'play':'pause',state.paused?'继续漫步':'暂停漫步','空格');
 }
@@ -215,7 +217,7 @@ function clearMusic() {
 }
 
 window.addEventListener("journeychange", event => { update(event.detail); saveSettings(); });
-timeMode?.addEventListener("change", () => window.journey?.setTimeMode(timeMode.value));
+timeMode?.addEventListener("change", () => window.journey?.setTimePreset(timeMode.value));
 timeHour?.addEventListener("input", () => window.journey?.setManualHour(Number(timeHour.value) / 60));
 clockToggle?.addEventListener("change", () => { clockVisible = clockToggle.checked; applyClockVisible(); try { localStorage.setItem(CLOCK_KEY, clockVisible ? "1" : "0"); } catch {} });
 function clearBoarding(){get("boarding")?.remove()}

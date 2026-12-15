@@ -106,6 +106,25 @@ export function phaseWeights(elevation, rising) {
   return { day, twilight, night, dawn: rising ? twilight : 0 }
 }
 
+// Representative local hour for a period on this date (uses the real sun path).
+export function periodHour(date, latitude, longitude, period) {
+  const base = new Date(date); base.setHours(0, 0, 0, 0)
+  const samples = []
+  for (let m = 0; m <= 1440; m += 10) {
+    const t = new Date(base.getTime() + m * 60000)
+    samples.push({ h: m / 60, e: sunPosition(t, latitude, longitude).elevation })
+  }
+  if (period === 'day') return samples.reduce((a, b) => (b.e > a.e ? b : a)).h
+  if (period === 'night') return samples.reduce((a, b) => (b.e < a.e ? b : a)).h
+  const threshold = 2
+  for (let i = 1; i < samples.length; i++) {
+    const prev = samples[i - 1], cur = samples[i]
+    if (period === 'dawn' && prev.e < threshold && cur.e >= threshold) return cur.h
+    if (period === 'dusk' && prev.e > threshold && cur.e <= threshold) return cur.h
+  }
+  return period === 'dawn' ? 6 : 18
+}
+
 export function skyState(date, latitude = DEFAULT_LATITUDE, longitude = DEFAULT_LONGITUDE) {
   const sun = sunPosition(date, latitude, longitude)
   const moon = moonPosition(date, latitude, longitude, sun.longitude)

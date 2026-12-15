@@ -4,7 +4,8 @@ import {islandHeight, islands, mainlandHeight, pierStations, route, tangent, pie
 
 const coastOrigin = new THREE.Vector2(-1770, -1530)
 const coastSize = new THREE.Vector2(3540, 2660)
-const skyUrl = new URL('../artwork/august.png', import.meta.url)
+const skyUrl = new URL('../artwork/august-base.png', import.meta.url)
+const cloudUrl = new URL('../artwork/august-clouds.png', import.meta.url)
 const eveningUrl = new URL('../artwork/sunset.png', import.meta.url)
 const swellUrl = new URL('../artwork/swell.bin', import.meta.url)
 const reefUrl = new URL('../artwork/reef.bin', import.meta.url)
@@ -13,6 +14,7 @@ const reefUrl = new URL('../artwork/reef.bin', import.meta.url)
 const environment = /* glsl */ `
   uniform float elapsed;
   uniform sampler2D environmentMap;
+  uniform sampler2D cloudMap;
   uniform vec2 solar;
   uniform float dusk;
   uniform float dawn;
@@ -24,18 +26,35 @@ const environment = /* glsl */ `
   const float PI = 3.141592653589793;
   ${cloudShader}
   // Night sky: deep gradient + hashed stars. No extra assets.
-  vec3 nightSky(vec3 n) {
-    float up = clamp(n.y, 0., 1.);
-    vec3 col = mix(vec3(.014,.036,.086), vec3(.0015,.005,.020), smoothstep(0., .72, up));
-    col = mix(col, vec3(.022,.052,.104), exp(-up*9.));
-    vec3 p = n * 140.;
+  float starLayer(vec3 n, float scale, float thresh, float radius) {
+    vec3 p = n * scale;
     vec3 id = floor(p);
     vec3 f = fract(p) - .5;
     float h = fract(sin(dot(id, vec3(127.1,311.7,74.7))) * 43758.5453);
     float h2 = fract(sin(dot(id, vec3(269.5,183.3,246.1))) * 45589.13);
-    float tw = .70 + .30*sin(elapsed*1.6 + h2*60.);
-    float star = step(.9925, h) * smoothstep(.30, .04, length(f)) * tw;
-    col += vec3(.82,.90,1.) * star * 1.4 * smoothstep(.01, .18, n.y);
+    float tw = .78 + .22*sin(elapsed*1.6 + h2*60.);
+    return step(thresh, h) * (1. - smoothstep(radius*.15, radius, length(f))) * tw;
+  }
+  vec4 paintedSample(sampler2D tex, float u, float v, float lod) {
+    float fx = fract(u);
+    float edge = smoothstep(-.087,.087, fract(u+.5)-.5);
+    vec4 c = textureLod(tex, vec2(.078+.844*fx,clamp(v,.0,1.)), lod);
+    if (abs(fx-.5)>.412) {
+      float uu = fract(u+0.5)-0.5;
+      vec4 border = textureLod(tex,vec2(.922+.844*uu,clamp(v,.0,1.)),lod);
+      vec4 overlap=textureLod(tex,vec2(.078+.844*uu,clamp(v,.0,1.)),lod);
+      c = mix(border,overlap,edge);
+    }
+    return c;
+  }
+  vec3 nightSky(vec3 n) {
+    float up = clamp(n.y, 0., 1.);
+    vec3 col = mix(vec3(.014,.036,.086), vec3(.0015,.005,.020), smoothstep(0., .72, up));
+    col = mix(col, vec3(.022,.052,.104), exp(-up*9.));
+    float fade = smoothstep(.02, .22, n.y);
+    col += starLayer(n, 210., .994, .34) * vec3(.78,.86,1.) * .9 * fade;
+    col += starLayer(n, 120., .997, .20) * vec3(.95,.97,1.) * 1.7 * fade;
+    col += starLayer(n, 320., .9985, .40) * vec3(.72,.80,.95) * .55 * fade;
     return col;
   }
   vec3 sampleSky(vec3 ray, float lod) {
@@ -50,18 +69,12 @@ const environment = /* glsl */ `
       sky = summerClouds(n,az,lat,lod);
     } else {
     float q = lat * 2.58;
-    float t = elapsed * 0.00016;
-    float u = (az + 0.24) * (4. / (2. * PI)) + 0.506 + t * (0.41 + .9*q);
     float v = 0.004 + q + 0.015*sin(az*7.+.17)*q;
-    float fx = fract(u);
-    float edge = smoothstep(-.087,.087, fract(u+.5)-.5);
-    sky = textureLod(environmentMap, vec2(.078+.844*fx,clamp(v,.0,1.)), lod).rgb;
-    if (abs(fx-.5)>.412) {
-      float uu = fract(u+0.5)-0.5;
-      vec3 border = textureLod(environmentMap,vec2(.922+.844*uu,clamp(v,.0,1.)),lod).rgb;
-      vec3 overlap=textureLod(environmentMap,vec2(.078+.844*uu,clamp(v,.0,1.)),lod).rgb;
-      sky=mix(border,overlap,edge);
-    }
+    float u = (az + 0.24) * (4. / (2. * PI)) + 0.506;
+    sky = paintedSample(environmentMap, u, v, lod).rgb;
+    float cloudDrift = elapsed * 0.00022 * (0.6 + 0.4*q);
+    vec4 cloudTex = paintedSample(cloudMap, u + cloudDrift, v, lod);
+    sky = mix(sky, cloudTex.rgb, cloudTex.a);
     sky=mix(sky,vec3(.012,.141,.57),smoothstep(.755,1.015,v));
     sky = mix(sky,vec3(.006,.056,.28),smoothstep(.47,1.5,lat));
     float sun = pow(max(0.,dot(n,sunDir)),10.);
@@ -70,7 +83,7 @@ const environment = /* glsl */ `
     sky=mix(vec3(.43,.715,.985),sky,smoothstep(-.006,.032,lat));
     if (dusk>.001){
       float rel=atan(n.z*solar.x-n.x*solar.y, dot(n.xz,solar));
-      float x=fract(rel*.477465+.482);
+      float x=fract(rel*.477465+.482 + elapsed*0.00015);
       float y=clamp(lat*2.17+.058,.058,1.);
       vec3 sunset=textureLod(evening,vec2(.075+.85*x,y),lod).rgb;
       if(abs(x-.5)>.414){
@@ -402,7 +415,7 @@ const waterFragment = /* glsl */ `
     vec3 seaMist=mix(vec3(.137,.431,.76),vec3(.593,.289,.308),dusk);
     color=mix(color,seaMist,.41*(1.-smoothstep(.0,.055,v.y)));
     if(dist>3800.)color=mix(color,sampleSky(vec3(fwd.x,.002,fwd.y),1.6),smoothstep(3800.,7500.,dist));
-    color=mix(color, color*vec3(.20,.27,.46) + vec3(.002,.006,.014), night);
+    color=mix(color, color*vec3(.30,.38,.58) + vec3(.004,.010,.022), night);
     gl_FragColor=vec4(max(color,vec3(0.)),1.);
     #include <colorspace_fragment>
   }
@@ -437,15 +450,19 @@ export function createAtmosphere(scene,renderer) {
   let bytes
   const elapsed={value:0}, solar={value:new THREE.Vector2(1,.015).normalize()}
   const load=new THREE.TextureLoader()
-  const skyTex={value:null}, evening={value:null}, dusk={value:0}, dawn={value:0}, night={value:0}, sunHeight={value:.7}, moonDir={value:new THREE.Vector3(0,-1,0)}, moonPhase={value:.5}
+  const skyTex={value:null}, cloudTex={value:null}, evening={value:null}, dusk={value:0}, dawn={value:0}, night={value:0}, sunHeight={value:.7}, moonDir={value:new THREE.Vector3(0,-1,0)}, moonPhase={value:.5}
   const nightReady=load.loadAsync(eveningUrl.href).then(t=>{t.colorSpace=THREE.SRGBColorSpace; evening.value=t})
   const skyReady=load.loadAsync(skyUrl.href).then(map=>{
     map.colorSpace=THREE.SRGBColorSpace
     skyTex.value=map
   })
+  const cloudReady=load.loadAsync(cloudUrl.href).then(map=>{
+    map.colorSpace=THREE.SRGBColorSpace
+    cloudTex.value=map
+  })
   const swell=field(swellUrl,512),reef=field(reefUrl,768)
   const sky=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),new THREE.ShaderMaterial({
-    uniforms:{...weather.uniforms,elapsed,solar,environmentMap:skyTex,dusk,dawn,night,sunHeight,moonDir,moonPhase,evening},vertexShader:skyVertex,fragmentShader:skyFragment,
+    uniforms:{...weather.uniforms,elapsed,solar,environmentMap:skyTex,cloudMap:cloudTex,dusk,dawn,night,sunHeight,moonDir,moonPhase,evening},vertexShader:skyVertex,fragmentShader:skyFragment,
     side:THREE.BackSide,depthWrite:false,toneMapped:false
   }))
   sky.frustumCulled=false
@@ -459,7 +476,7 @@ export function createAtmosphere(scene,renderer) {
   const vp=new THREE.Matrix4(),dir=new THREE.Vector3(),clear=new THREE.Color()
   const taps=Array.from({length:5},()=>new THREE.Vector4(0,0,0,0))
   const u={...weather.uniforms,
-    environmentMap:skyTex, elapsed, solar, dusk, dawn, night, sunHeight, moonDir, moonPhase, evening, reef:{value:reef.texture},swell:{value:swell.texture},
+    environmentMap:skyTex, cloudMap:cloudTex, elapsed, solar, dusk, dawn, night, sunHeight, moonDir, moonPhase, evening, reef:{value:reef.texture},swell:{value:swell.texture},
     horizonTint:{value:scene.fog.color},coastOrigin:{value:coastOrigin},coastSize:{value:coastSize},bathymetry:{value:coastTexture()},
     wind:{value:1}, glass:{value:0},viaduct:{value:spanTable()},taps:{value:taps},
     mirror:{value:mirror.texture},reflectedVP:{value:vp},showMirror:{value:0}
@@ -473,7 +490,7 @@ export function createAtmosphere(scene,renderer) {
   const waterline=[new THREE.Plane(new THREE.Vector3(0,1,0),.035)]
   let initialized=false
   return {
-    ready:Promise.all([swell.ready,reef.ready,skyReady,nightReady,weather.data.then(d=>{bytes=d})]),
+    ready:Promise.all([swell.ready,reef.ready,skyReady,cloudReady,nightReady,weather.data.then(d=>{bytes=d})]),
     skyLight:{uniforms:sky.material.uniforms,shader:environment},
     tide:{swell:u.swell,elapsed,dusk},
     setSky(mode){if(bytes)weather.select(renderer,bytes,mode==="volume")},
